@@ -713,8 +713,12 @@ searchInput.addEventListener("input", () => runSearch(false));
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> };
 let installEvent: InstallPrompt | null = null;
 
+// Installed = opened from the home-screen icon: iPhone / iPad say so with navigator.standalone, other browsers with the
+// display mode (the manifest asks for standalone; a browser may fall back to fullscreen or minimal-ui).
+const INSTALLED_MODES = ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"].map((m) => `(display-mode: ${m})`);
 function runsInstalled(): boolean {
-  return window.matchMedia?.("(display-mode: standalone)").matches === true || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if ((navigator as Navigator & { standalone?: boolean }).standalone === true) return true;
+  return INSTALLED_MODES.some((q) => window.matchMedia?.(q).matches === true);
 }
 
 /** iPhone / iPad (iPadOS says «Macintosh» but has touch). */
@@ -772,7 +776,12 @@ installBtn.addEventListener("click", async () => {
 window.addEventListener("appinstalled", () => {
   installBtn.hidden = true;
 });
-if (runsInstalled()) installBtn.hidden = true;
+function hideIfInstalled(): void {
+  if (runsInstalled()) installBtn.hidden = true;
+}
+hideIfInstalled();
+// the display mode can switch after load (Chrome moves the page into the installed window)
+for (const q of INSTALLED_MODES) window.matchMedia?.(q).addEventListener?.("change", hideIfInstalled);
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   window.addEventListener("load", () => {
