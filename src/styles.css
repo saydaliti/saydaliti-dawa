@@ -129,6 +129,9 @@ a {
   font-size: 0.9rem;
   color: var(--muted);
 }
+.filters label {
+  white-space: nowrap;
+}
 .filter-sel {
   border: var(--edge-w) solid var(--edge-field);
   background: #fff;
@@ -385,28 +388,7 @@ body.in-rx .filters {
 }
 .home h1 {
   font-size: 1.3rem;
-  margin: 0 0 12px;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-.chip {
-  border: var(--edge-w) solid var(--edge);
-  background: #fff;
-  color: var(--text);
-  border-radius: 999px;
-  padding: 4px 14px;
-  font: inherit;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .chip:hover {
-    border-color: var(--primary);
-  }
+  margin: 0;
 }
 .empty {
   background: #fff;

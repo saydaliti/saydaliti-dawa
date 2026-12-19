@@ -23,7 +23,6 @@ const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string }
   { field: "company", label: "الشركة", hint: "الشركة: amoun، eva…" },
   { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…" },
 ];
-const EXAMPLES = ["panadol", "بنادول", "amoxicillin", "اوجمنتين", "فيتامين د", "omeprazole"];
 
 type Attrs = Record<string, string | number | boolean | null | undefined>;
 type Child = Node | string | null | undefined | false;
@@ -302,20 +301,11 @@ function renderResults(): void {
 }
 
 function home(): HTMLElement {
-  const chips = EXAMPLES.map((q) => {
-    const b = h("button", { type: "button", class: "chip" }, q);
-    b.addEventListener("click", () => {
-      searchInput.value = q;
-      runSearch(true);
-    });
-    return b;
-  });
   return h(
     "div",
     { class: "home card" },
     h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 132, height: 132 }),
-    h("h1", {}, "ابحث عن أي دواء مصري"),
-    h("div", { class: "chips" }, ...chips)
+    h("h1", {}, "ابحث عن أي دواء مصري")
   );
 }
 
