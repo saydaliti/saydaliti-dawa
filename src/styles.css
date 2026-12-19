@@ -563,7 +563,6 @@ body.in-rx .detail {
   font-size: 0.86rem;
   color: var(--muted);
 }
-.note,
 .data-note p,
 .copy {
   margin: 4px 0;
