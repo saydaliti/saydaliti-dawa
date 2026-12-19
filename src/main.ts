@@ -184,8 +184,6 @@ function shell(): HTMLElement {
   const foot = h(
     "footer",
     { class: "foot" },
-    h("p", { class: "note" }, "الأسعار استرشادية، والدليل مش بديل عن النشرة ولا عن رأي الطبيب."),
-    h("p", { class: "note" }, "قراءة الروشتة بس هي اللي بتبعت صورة (لـ Google Gemini)، وإحنا مش بنحفظها."),
     footerData,
     h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
   );
