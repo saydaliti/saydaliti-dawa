@@ -305,7 +305,7 @@ function home(): HTMLElement {
     "div",
     { class: "home card" },
     h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 132, height: 132 }),
-    h("h1", {}, "ابحث عن أي دواء مصري")
+    h("h1", {}, "ابحث عن أي دواء في دليل الدواء المصري")
   );
 }
 
@@ -364,7 +364,7 @@ const IMAGE_SEARCH = "https://www.google.com/search?tbm=isch&q=";
 function imagesLink(d: Drug): HTMLElement | null {
   const q = (d.nameEn || d.nameAr || "").trim();
   if (!q) return null;
-  return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, "🖼️ صور الدواء على جوجل");
+  return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, "🖼️ صورة الدواء");
 }
 
 function backButton(): HTMLElement {
