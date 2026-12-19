@@ -612,3 +612,8 @@ body.in-rx .detail {
     animation: none;
   }
 }
+
+/* «hidden» يخفي العنصر فعلاً: .btn وغيره بيحطوا display بيغلب على الإخفاء الافتراضي للمتصفح */
+[hidden] {
+  display: none !important;
+}
