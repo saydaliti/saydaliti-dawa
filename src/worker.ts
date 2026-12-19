@@ -41,6 +41,8 @@ ctx.onmessage = (e) => {
     if (m.type === "search") {
       const r = catalog.search(m.q, m.limit);
       ctx.postMessage({ type: "results", seq: m.seq, q: m.q, total: r.total, items: r.items });
+    } else if (m.type === "rx") {
+      ctx.postMessage({ type: "rx", seq: m.seq, lines: catalog.matchRx(m.items) });
     } else if (m.type === "item") {
       ctx.postMessage({ type: "item", seq: m.seq, id: m.id, drug: catalog.get(m.id), similars: catalog.similars(m.id), alternatives: catalog.alternatives(m.id) });
     }

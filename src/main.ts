@@ -2,11 +2,14 @@
 // (CSP). Addresses: «#q=…» (a search, replaced while typing) and «#d=<id>» (a drug card, a new history step, so the
 // phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
 import "./styles.css";
-import type { Attribution, Drug, SimilarGroup } from "./core/catalog";
+import type { Attribution, Drug, RxLine, SimilarGroup } from "./core/catalog";
 import { versionDate } from "./core/data";
 import { changeText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
 import { formLabel, packText } from "./core/pack";
 import type { FromWorker, ToWorker } from "./messages";
+import { readPrescription, RxError } from "./rx/api";
+import { shrinkImage, type ShrunkImage } from "./rx/image";
+import { RX_MAX_PER_NETWORK } from "./rx-rules";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
@@ -45,7 +48,22 @@ const state = {
   limit: PAGE,
   item: null as Extract<FromWorker, { type: "item" }> | null,
   tab: "similars" as "similars" | "alternatives",
+  offline: false,
+  rx: {
+    phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
+    image: null as ShrunkImage | null,
+    url: "",
+    lines: [] as RxLine[],
+    notPrescription: false,
+    error: "",
+    code: "",
+    used: null as number | null,
+    limit: null as number | null,
+  },
 };
+let lastRxSeq = 0;
+/** a reply that came before the drug data finished loading: matched once it is ready */
+let pendingRx: RxLine["item"][] | null = null;
 let seq = 0;
 let lastSearchSeq = 0;
 let lastItemSeq = 0;
@@ -77,6 +95,10 @@ function onWorker(m: FromWorker): void {
     state.attribution = m.attribution;
     renderStatus();
     renderFooterData();
+    if (pendingRx) {
+      matchRx(pendingRx);
+      pendingRx = null;
+    }
     route();
   } else if (m.type === "error") {
     fail(m.message);
@@ -88,6 +110,11 @@ function onWorker(m: FromWorker): void {
     renderResults();
     renderDetail();
     renderStatus();
+  } else if (m.type === "rx") {
+    if (m.seq !== lastRxSeq) return;
+    state.rx.lines = Array.isArray(m.lines) ? m.lines : [];
+    state.rx.phase = "done";
+    renderRx();
   } else if (m.type === "item") {
     if (m.seq !== lastItemSeq) return;
     state.item = m;
@@ -111,14 +138,16 @@ const searchInput = h("input", {
   autocapitalize: "off",
   spellcheck: "false",
   enterkeyhint: "search",
-  placeholder: "اسم الدواء بالإنجليزي أو بالعربي، المادة الفعالة، الشركة…",
+  placeholder: "اسم الدواء، المادة الفعالة، الشركة…",
   "aria-describedby": "status",
 });
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
 const installBtn = h("button", { type: "button", class: "btn small install", hidden: true, "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
-const layout = h("div", { class: "layout" }, resultsBox, detailBox);
+const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
+const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox);
+const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "rx-file", tabindex: -1, "aria-hidden": "true" });
 const footerData = h("div", { class: "data-note" });
 
 function shell(): HTMLElement {
@@ -145,14 +174,41 @@ function shell(): HTMLElement {
     searchInput.blur();
     runSearch(true);
   });
+  const rxBtn = h("button", { type: "button", class: "btn rx-btn" }, h("span", { "aria-hidden": "true" }, "📷"), " اقرأ روشتة");
+  rxBtn.addEventListener("click", () => rxInput.click());
+  rxInput.addEventListener("change", () => {
+    const f = rxInput.files?.[0];
+    rxInput.value = "";
+    if (f) void pickPhoto(f);
+  });
+  const searchRow = h("div", { class: "search-row" }, form, rxBtn, rxInput);
   const foot = h(
     "footer",
     { class: "foot" },
-    h("p", { class: "note" }, "الأسعار استرشادية، والدليل مش بديل عن النشرة ولا عن رأي الطبيب."),
+    h(
+      "div",
+      { class: "promo" },
+      h("img", { src: "./logo-hero.png", alt: "صيدليتي", width: 64, height: 64 }),
+      h(
+        "div",
+        {},
+        h("strong", {}, "الدليل ده جزء من برنامج صيدليتي"),
+        h("p", {}, "برنامج إدارة صيدليات مصري بالعربي: بيع ومخزون وصلاحية، فحص التداخلات، توصيل وفروع — وبيشتغل من غير نت."),
+        h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "اطلب تجربة مجانية")
+      )
+    ),
+    h(
+      "ul",
+      { class: "notes" },
+      h("li", {}, "الأسعار استرشادية، والسعر الرسمي هو المكتوب على العلبة."),
+      h("li", {}, "للصيادلة والأطباء: الدليل مش بديل عن النشرة الداخلية ولا عن رأي الطبيب، والبدائل اقتراح حسب التصنيف."),
+      h("li", {}, "مفيش تسجيل ولا تتبّع: البحث كله بيحصل على جهازك، وبعد أول فتح بيشتغل من غير نت."),
+      h("li", {}, "قراءة الروشتة بس هي اللي بتبعت صورة، ولما انت تختار: بتروح لخدمة Google Gemini عشان تتقري، وإحنا مش بنحفظ الصورة ولا النتيجة. Google ممكن تحتفظ بيها حسب شروطها، فغطّي اسم المريض قبل التصوير.")
+    ),
     footerData,
     h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
   );
-  return h("div", { class: "page" }, top, h("main", { id: "main" }, form, statusLine, layout), foot);
+  return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, statusLine, layout), foot);
 }
 
 function icon(): SVGSVGElement {
@@ -432,6 +488,132 @@ function renderFooterData(): void {
   );
 }
 
+// ---------------------------------------------------------------- prescription reading
+async function pickPhoto(file: File): Promise<void> {
+  if (state.rx.url) URL.revokeObjectURL(state.rx.url);
+  Object.assign(state.rx, { phase: "preview", image: null, url: "", lines: [], notPrescription: false, error: "", code: "" });
+  if (!isRx()) history.pushState({ fromList: true }, "", "#rx");
+  route();
+  try {
+    const img = await shrinkImage(file);
+    state.rx.image = img;
+    state.rx.url = URL.createObjectURL(img.blob);
+  } catch (e) {
+    Object.assign(state.rx, { phase: "error", error: (e as Error).message, code: "IMAGE" });
+  }
+  renderRx();
+}
+
+async function sendPhoto(): Promise<void> {
+  const img = state.rx.image;
+  if (!img || state.rx.phase === "reading") return;
+  Object.assign(state.rx, { phase: "reading", error: "", code: "" });
+  renderRx();
+  try {
+    const r = await readPrescription(img);
+    state.rx.used = r.used;
+    state.rx.limit = r.limit;
+    state.rx.notPrescription = r.notPrescription;
+    if (!r.items.length) {
+      state.rx.lines = [];
+      state.rx.phase = "done";
+      renderRx();
+      return;
+    }
+    if (state.ready) matchRx(r.items);
+    else pendingRx = r.items;
+  } catch (e) {
+    Object.assign(state.rx, { phase: "error", error: (e as Error).message || "حصلت مشكلة. جرّب تاني.", code: e instanceof RxError ? e.code : "" });
+    renderRx();
+  }
+}
+
+function matchRx(items: RxLine["item"][]): void {
+  lastRxSeq = ++seq;
+  send({ type: "rx", seq: lastRxSeq, items });
+}
+
+const CONF_TEXT: Record<string, string> = { high: "مطابق", medium: "قريب", low: "تخمين" };
+
+function rxPhoto(open: boolean): HTMLElement | null {
+  if (!state.rx.url) return null;
+  const img = h("img", { src: state.rx.url, alt: "صورة الروشتة", class: "rx-photo" });
+  return open ? img : h("details", { class: "rx-photo-box" }, h("summary", {}, "صورة الروشتة (للمقارنة)"), img);
+}
+
+function rxLine(line: RxLine): HTMLElement {
+  const it = line.item;
+  const chips: Child[] = [];
+  const chip = (label: string, v: string | null) => v && chips.push(h("span", { class: "rx-chip" }, `${label}: `, h("bdi", { dir: "auto" }, v)));
+  chip("التركيز", it.strength);
+  chip("الشكل", it.form);
+  chip("الجرعة", it.dose);
+  chip("المدة", it.duration);
+  const head = h(
+    "div",
+    { class: "rx-head" },
+    h("span", { class: "rx-written", dir: "auto" }, it.written),
+    h("span", { class: `badge conf-${it.confidence}` }, it.confidence === "high" ? "الخط واضح" : it.confidence === "medium" ? "الخط مش واضح أوي" : "الخط مش واضح")
+  );
+  const box = h("div", { class: "list-box" });
+  for (const c of line.candidates) {
+    const row = relatedRow(c.drug);
+    row.querySelector(".res-price")?.append(h("span", { class: `badge conf-${c.confidence}` }, CONF_TEXT[c.confidence] ?? ""));
+    if (c.how === "ingredient") row.querySelector(".res-main")?.append(h("span", { class: "meta" }, "لقيناه بالمادة الفعالة، مش بالاسم"));
+    box.append(row);
+  }
+  return h(
+    "article",
+    { class: "card rx-line" },
+    head,
+    chips.length ? h("div", { class: "rx-chips" }, ...chips) : null,
+    line.candidates.length ? box : h("p", { class: "muted small" }, "ملقيناش الدواء ده في الموسوعة. دوّر عليه بنفسك في خانة البحث.")
+  );
+}
+
+function renderRx(): void {
+  const r = state.rx;
+  const again = h("button", { type: "button", class: "btn" }, "📷 روشتة تانية");
+  again.addEventListener("click", () => rxInput.click());
+  const parts: Child[] = [h("h1", { class: "rx-title" }, "قراءة الروشتة")];
+  if (r.phase === "preview") {
+    const go = h("button", { type: "button", class: "btn primary big" }, "اقرأ الروشتة");
+    go.addEventListener("click", () => void sendPhoto());
+    if (!r.image) go.setAttribute("disabled", "");
+    parts.push(
+      r.image ? rxPhoto(true) : h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز الصورة…"),
+      h(
+        "ul",
+        { class: "rx-notes" },
+        h("li", {}, "الصورة هتتبعت لخدمة Google Gemini عشان تتقري. إحنا مش بنحفظها ولا بنحفظ النتيجة."),
+        h("li", {}, "غطّي اسم المريض قبل التصوير لو ينفع."),
+        h("li", {}, `مجاناً لحد ${RX_MAX_PER_NETWORK} روشتة في اليوم.`)
+      ),
+      h("div", { class: "row" }, go, again)
+    );
+  } else if (r.phase === "reading") {
+    parts.push(h("p", { class: "rx-wait" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيقرا الروشتة… ممكن ياخد لحد 30 ثانية."), rxPhoto(true));
+  } else if (r.phase === "error") {
+    const retry = h("button", { type: "button", class: "btn primary" }, "جرّب تاني");
+    retry.addEventListener("click", () => void sendPhoto());
+    parts.push(
+      h("p", { class: "error" }, r.error),
+      r.code === "LIMIT" ? h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "جرّب برنامج صيدليتي") : null,
+      h("div", { class: "row" }, r.image && r.code !== "LIMIT" && r.code !== "BUSY" ? retry : null, again),
+      rxPhoto(false)
+    );
+  } else if (r.phase === "done") {
+    parts.push(h("p", { class: "rx-warn", role: "note" }, "دي قراءة آلية وممكن تغلط، خصوصاً في الخط اليدوي. راجع كل صنف على الروشتة الأصلية قبل الصرف. الجرعة مكتوبة زي ما اتقرت من الروشتة."));
+    if (!r.lines.length) {
+      parts.push(h("p", { class: "muted" }, r.notPrescription ? "الصورة دي مش باينة إنها روشتة، أو مفيش فيها أدوية مقروءة. صوّرها تاني بإضاءة كويسة ومن غير ميل." : "مقدرناش نطلّع أدوية من الصورة دي. صوّرها تاني بوضوح."));
+    }
+    for (const line of r.lines) parts.push(rxLine(line));
+    if (r.used !== null && r.limit !== null) parts.push(h("p", { class: "muted small" }, `استخدمت ${r.used} من ${r.limit} قراءة مجانية النهارده.`));
+    parts.push(h("div", { class: "row" }, again), rxPhoto(false));
+  }
+  rxBox.replaceChildren(...parts.filter((x): x is Node => Boolean(x) && typeof x !== "string"));
+}
+
 // ---------------------------------------------------------------- routing + search
 function parseHash(): { q: string | null; id: string | null } {
   const raw = location.hash.replace(/^#/, "");
@@ -457,7 +639,22 @@ function setHash(hash: string, push: boolean): void {
   route();
 }
 
+function isRx(): boolean {
+  return location.hash === "#rx";
+}
+
 function route(): void {
+  document.body.classList.toggle("in-rx", isRx());
+  if (isRx()) {
+    if (state.rx.phase === "idle") {
+      // nothing chosen (an old link / a reload): back to the home screen
+      history.replaceState(null, "", location.pathname + location.search);
+    } else {
+      renderRx();
+      renderStatus();
+      return;
+    }
+  }
   const { q, id } = parseHash();
   if (q !== null) {
     if (searchInput.value.trim() !== q.trim()) searchInput.value = q;
@@ -503,6 +700,7 @@ function runSearch(now: boolean): void {
     const q = searchInput.value.trim();
     const target = q ? `#q=${encodeURIComponent(q)}` : "";
     if (location.hash !== target) history.replaceState(null, "", target || location.pathname + location.search);
+    document.body.classList.toggle("in-rx", isRx());
     search(q);
     renderResults();
     renderDetail();

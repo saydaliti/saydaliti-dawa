@@ -1,6 +1,7 @@
 // دليل الدواء — dawa.saydaliti.site: Vite build for GitHub Pages (relative base). At build time only:
-// (1) a strict Content-Security-Policy <meta>: scripts, styles, data and the search worker from this site only, and
-//     NO network to anywhere else (the site talks to no server: no tracking, no cookies, no analytics);
+// (1) a strict Content-Security-Policy <meta>: scripts, styles, data and the search worker from this site only; the
+//     network only to the site itself and to the `rx-read` function (a prescription photo the user chose to send) —
+//     no tracking, no cookies, no analytics;
 // (2) dist/sw.js with this build's file list (the drug data included) and a version made from their contents, so the
 //     site and the 27,000 drugs open without the internet after the first visit, and a new data file replaces the cache.
 import { createHash } from "node:crypto";
@@ -8,14 +9,17 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { SUPABASE_URL } from "./src/config";
 
 export const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  // blob: = the preview of the prescription photo, on the phone only
+  "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self'",
+  // the only outside address: the prescription-reading function (only when the user sends a photo)
+  `connect-src 'self' ${SUPABASE_URL}`,
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",
