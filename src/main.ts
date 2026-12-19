@@ -455,16 +455,22 @@ function alternativesPanel(items: Drug[], total: number): HTMLElement {
 function renderFooterData(): void {
   const a = state.attribution;
   if (!a) return;
+  // CC BY 4.0 (3(a)(2)): the credit can sit behind one small link, as long as it is one tap away
   footerData.replaceChildren(
     h(
-      "p",
-      {},
-      "مصدر البيانات: ",
-      h("a", { href: safeUrl(a.url, "https://github.com/mahmoudfalous/eg-drugs"), target: "_blank", rel: "noopener", dir: "ltr" }, a.title),
-      ` — ${a.author} — رخصة `,
-      h("a", { href: safeUrl(a.licenseUrl, "https://creativecommons.org/licenses/by/4.0/"), target: "_blank", rel: "noopener", dir: "ltr" }, a.license),
-      " (بتعديل) · إصدار ",
-      dateEl(state.version)
+      "details",
+      { class: "source" },
+      h("summary", {}, "المصدر"),
+      h(
+        "p",
+        {},
+        "مصدر البيانات: ",
+        h("a", { href: safeUrl(a.url, "https://github.com/mahmoudfalous/eg-drugs"), target: "_blank", rel: "noopener", dir: "ltr" }, a.title),
+        ` — ${a.author} — رخصة `,
+        h("a", { href: safeUrl(a.licenseUrl, "https://creativecommons.org/licenses/by/4.0/"), target: "_blank", rel: "noopener", dir: "ltr" }, a.license),
+        " (بتعديل) · إصدار ",
+        dateEl(state.version)
+      )
     )
   );
 }
