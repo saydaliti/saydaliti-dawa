@@ -19,6 +19,11 @@ export const RX_MAX_PER_DAY_SHARED_KEY = 100;
 export const RX_MAX_ITEMS = 20;
 export const RX_MODELS: readonly string[] = ["gemini-flash-latest", "gemini-3.8-flash"];
 export const RX_TIMEOUT_MS = 60_000;
+/** the whole reading, every model included: under the page's own 90 s wait, so the page always gets an answer */
+export const RX_TOTAL_MS = 75_000;
+/** less thinking = a much faster reply (a reading took 53–120 s with the default); the function retries without it
+ *  when a model refuses the setting */
+export const RX_THINKING_LEVEL = "low";
 
 export type RxConfidence = "high" | "medium" | "low";
 
@@ -85,12 +90,14 @@ export const RX_RESPONSE_SCHEMA = {
 } as const;
 
 /** The request body Gemini gets (the photo as inline data). */
-export function rxGeminiBody(imageBase64: string, mime: string): Record<string, unknown> {
-  return {
+export function rxGeminiBody(imageBase64: string, mime: string, thinking = true): Record<string, unknown> {
+  const body: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: RX_PROMPT }] },
     contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: imageBase64 } }, { text: "اقرأ الأدوية المكتوبة في الروشتة دي." }] }],
     generationConfig: { temperature: 0.1, responseMimeType: "application/json", responseSchema: RX_RESPONSE_SCHEMA, maxOutputTokens: 4096 },
   };
+  if (thinking) (body.generationConfig as Record<string, unknown>).thinkingConfig = { thinkingLevel: RX_THINKING_LEVEL };
+  return body;
 }
 
 /** Short plain text: no control characters, no markup brackets, single spaces, "null" / "n/a" → null. */
