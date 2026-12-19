@@ -352,10 +352,19 @@ function renderDetail(): void {
       backButton(),
       title,
       h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
+      imagesLink(d),
       facts,
       tabs
     )
   );
+}
+
+// «صور الدواء على جوجل»: a plain link (opens Google Images in a new tab; the page itself asks Google for nothing)
+const IMAGE_SEARCH = "https://www.google.com/search?tbm=isch&q=";
+function imagesLink(d: Drug): HTMLElement | null {
+  const q = (d.nameEn || d.nameAr || "").trim();
+  if (!q) return null;
+  return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, "🖼️ صور الدواء على جوجل");
 }
 
 function backButton(): HTMLElement {

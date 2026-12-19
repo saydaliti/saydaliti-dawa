@@ -26,7 +26,9 @@ export async function readPrescription(image: { base64: string; mime: string }, 
       referrerPolicy: "no-referrer",
     });
   } catch (e) {
-    throw new RxError((e as Error)?.name === "TimeoutError" ? TIMEOUT : NET_FAIL, "NETWORK");
+    // iPhone Safari can name the timeout AbortError
+    const name = (e as Error)?.name;
+    throw new RxError(name === "TimeoutError" || name === "AbortError" ? TIMEOUT : NET_FAIL, "NETWORK");
   }
   let data: Record<string, unknown> = {};
   try {

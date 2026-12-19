@@ -638,3 +638,7 @@ body.in-rx .detail {
   font-size: 1.05rem;
   line-height: 1;
 }
+/* «صور الدواء على جوجل» under the price */
+.img-search {
+  margin: 0 0 10px;
+}
