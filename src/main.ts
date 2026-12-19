@@ -10,6 +10,7 @@ import type { FromWorker, ToWorker } from "./messages";
 import { readPrescription, RxError } from "./rx/api";
 import { shrinkImage, type ShrunkImage } from "./rx/image";
 import { RX_MAX_PER_NETWORK } from "./rx-rules";
+import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
@@ -24,6 +25,7 @@ const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string }
   { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…" },
 ];
 
+type TabKey = "similars" | "alternatives" | "dose";
 type Attrs = Record<string, string | number | boolean | null | undefined>;
 type Child = Node | string | null | undefined | false;
 
@@ -55,7 +57,15 @@ const state = {
   asked: "",
   limit: PAGE,
   item: null as Extract<FromWorker, { type: "item" }> | null,
-  tab: "similars" as "similars" | "alternatives",
+  tab: "similars" as TabKey,
+  /** «فحص التداخلات»: the chosen drugs (their ids are the address #ix=…), the add-a-drug search */
+  ix: {
+    ids: [] as string[],
+    drugs: new Map<string, Drug>(),
+    q: "",
+    results: [] as Drug[],
+    searched: "",
+  },
   rx: {
     phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
     image: null as ShrunkImage | null,
@@ -74,6 +84,10 @@ let pendingRx: RxLine["item"][] | null = null;
 let seq = 0;
 let lastSearchSeq = 0;
 let lastItemSeq = 0;
+let lastIxSearchSeq = 0;
+let lastIxDrugsSeq = 0;
+/** the interaction check on screen (a newer one makes an older result stale) */
+let ixRun = 0;
 
 // ---------------------------------------------------------------- worker
 let worker: Worker | null = null;
@@ -110,6 +124,12 @@ function onWorker(m: FromWorker): void {
   } else if (m.type === "error") {
     fail(m.message);
   } else if (m.type === "results") {
+    if (m.seq === lastIxSearchSeq) {
+      state.ix.results = Array.isArray(m.items) ? m.items : [];
+      state.ix.searched = m.q;
+      renderIxSearch();
+      return;
+    }
     if (m.seq !== lastSearchSeq) return;
     state.results = Array.isArray(m.items) ? m.items : [];
     state.total = Number(m.total) || 0;
@@ -117,6 +137,13 @@ function onWorker(m: FromWorker): void {
     renderResults();
     renderDetail();
     renderStatus();
+  } else if (m.type === "drugs") {
+    if (m.seq !== lastIxDrugsSeq) return;
+    for (const d of Array.isArray(m.items) ? m.items : []) state.ix.drugs.set(d.id, d);
+    // ids that are not in this data version are dropped from the address
+    const kept = state.ix.ids.filter((id) => state.ix.drugs.has(id));
+    if (kept.length !== state.ix.ids.length) setIxIds(kept, false);
+    else renderIx();
   } else if (m.type === "rx") {
     if (m.seq !== lastRxSeq) return;
     state.rx.lines = Array.isArray(m.lines) ? m.lines : [];
@@ -154,7 +181,8 @@ const reloadBtn = h("button", { type: "button", class: "btn small reload", "aria
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
-const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox);
+const ixBox = h("section", { class: "ixbox", "aria-label": "فحص التداخلات" });
+const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox, ixBox);
 const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "rx-file", tabindex: -1, "aria-hidden": "true" });
 const footerData = h("div", { class: "data-note" });
 
@@ -198,7 +226,8 @@ function shell(): HTMLElement {
     searchInput.placeholder = x.hint;
     runSearch(true);
   });
-  const filters = h("div", { class: "filters" }, h("label", { for: "f" }, "ابحث في"), filterSel);
+  const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, "💊 فحص التداخلات");
+  const filters = h("div", { class: "filters" }, h("label", { for: "f" }, "ابحث في"), filterSel, ixBtn);
   const foot = h(
     "footer",
     { class: "foot" },
@@ -344,6 +373,7 @@ function renderDetail(): void {
   const tabs = tabSet([
     { key: "similars", label: `المثائل (${nf.format(simTotal)})`, panel: similarsPanel(d, m.similars, simCount) },
     { key: "alternatives", label: `البدائل (${nf.format(m.alternatives.total)})`, panel: alternativesPanel(m.alternatives.items, m.alternatives.total) },
+    { key: "dose", label: "الجرعة والنشرة", panel: dosePanel(d, () => currentId() === d.id) },
   ]);
   detailBox.replaceChildren(
     h(
@@ -352,7 +382,7 @@ function renderDetail(): void {
       backButton(),
       title,
       h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
-      imagesLink(d),
+      h("div", { class: "row card-acts" }, imagesLink(d), addToIxButton(d)),
       facts,
       tabs
     )
@@ -367,6 +397,17 @@ function imagesLink(d: Drug): HTMLElement | null {
   return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, "🖼️ صورة الدواء");
 }
 
+// «فحص التداخلات»: this drug joins the list, and the check opens
+function addToIxButton(d: Drug): HTMLElement {
+  const b = h("button", { type: "button", class: "btn small" }, "💊 فحص التداخلات");
+  b.addEventListener("click", () => {
+    state.ix.drugs.set(d.id, d);
+    const ids = state.ix.ids.includes(d.id) ? state.ix.ids : [...state.ix.ids, d.id].slice(-10);
+    setIxIds(ids, true);
+  });
+  return b;
+}
+
 function backButton(): HTMLElement {
   const b = h("button", { type: "button", class: "btn small back" }, "→ رجوع للنتايج");
   b.addEventListener("click", () => {
@@ -376,8 +417,8 @@ function backButton(): HTMLElement {
   return b;
 }
 
-function tabSet(tabs: Array<{ key: "similars" | "alternatives"; label: string; panel: HTMLElement }>): HTMLElement {
-  const list = h("div", { class: "dtabs", role: "tablist", "aria-label": "المثائل والبدائل" });
+function tabSet(tabs: Array<{ key: TabKey; label: string; panel: HTMLElement }>): HTMLElement {
+  const list = h("div", { class: "dtabs", role: "tablist", "aria-label": "المثائل والبدائل والجرعة" });
   const wrap = h("div", { class: "dtab-wrap" }, list);
   const buttons: HTMLButtonElement[] = [];
   tabs.forEach((t, i) => {
@@ -617,6 +658,83 @@ function renderRx(): void {
   rxBox.replaceChildren(...parts.filter((x): x is Node => Boolean(x) && typeof x !== "string"));
 }
 
+// ---------------------------------------------------------------- «فحص التداخلات»
+const ixInput = h("input", { id: "ix-q", type: "search", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", placeholder: "اسم الدواء أو المادة الفعالة…" });
+const ixFound = h("div", { class: "ix-found" });
+let ixTimer = 0;
+ixInput.addEventListener("input", () => {
+  clearTimeout(ixTimer);
+  ixTimer = window.setTimeout(() => {
+    state.ix.q = ixInput.value;
+    const q = ixInput.value.trim();
+    if (!q || !state.ready) {
+      state.ix.results = [];
+      state.ix.searched = "";
+      renderIxSearch();
+      return;
+    }
+    lastIxSearchSeq = ++seq;
+    send({ type: "search", seq: lastIxSearchSeq, q, limit: 8, field: "all" });
+  }, 150);
+});
+
+function renderIxSearch(): void {
+  if (!ixInput.value.trim()) {
+    ixFound.replaceChildren();
+    return;
+  }
+  if (!state.ix.results.length) {
+    ixFound.replaceChildren(h("p", { class: "muted small" }, state.ix.searched ? "مفيش دواء بالاسم ده." : ""));
+    return;
+  }
+  ixFound.replaceChildren(
+    h(
+      "div",
+      { class: "list-box" },
+      ...state.ix.results.map((d) => {
+        const b = h("button", { type: "button", class: "res ix-add", disabled: state.ix.ids.includes(d.id) }, h("span", { class: "res-main" }, drugName(d), d.ingredient ? h("span", { class: "meta", dir: "ltr" }, d.ingredient) : null), h("span", { class: "res-price" }, h("b", {}, state.ix.ids.includes(d.id) ? "✓" : "+ ضيف")));
+        b.addEventListener("click", () => {
+          state.ix.drugs.set(d.id, d);
+          ixInput.value = "";
+          state.ix.results = [];
+          renderIxSearch();
+          setIxIds([...state.ix.ids.filter((x) => x !== d.id), d.id].slice(-10), false);
+          ixInput.focus();
+        });
+        return b;
+      })
+    )
+  );
+}
+
+function renderIx(): void {
+  const run = ++ixRun;
+  const drugs = state.ix.ids.map((id) => state.ix.drugs.get(id)).filter((d): d is Drug => Boolean(d));
+  const loading = drugs.length < state.ix.ids.length;
+  const chosen = h(
+    "ul",
+    { class: "ix-list" },
+    ...drugs.map((d) => {
+      const x = h("button", { type: "button", class: "btn small", "aria-label": `شيل ${d.nameEn || d.nameAr || ""}` }, "✕");
+      x.addEventListener("click", () => setIxIds(state.ix.ids.filter((id) => id !== d.id), false));
+      return h("li", {}, h("a", { href: `#d=${encodeURIComponent(d.id)}` }, drugName(d)), d.ingredient ? h("span", { class: "meta", dir: "ltr" }, d.ingredient) : null, x);
+    })
+  );
+  const clear = h("button", { type: "button", class: "btn small" }, "امسح الكل");
+  clear.addEventListener("click", () => setIxIds([], false));
+  ixBox.replaceChildren(
+    h("h1", { class: "rx-title" }, "فحص التداخلات"),
+    h("p", { class: "fda-note", role: "note" }, "بيدوّر في نشرة كل دواء على أي ذكر للدواء التاني أو مجموعته. ", FDA_NOTE),
+    h("label", { class: "ix-add-label", for: "ix-q" }, "ضيف دواء"),
+    h("div", { class: "search ix-search" }, h("span", { class: "search-ic", "aria-hidden": "true" }, icon()), ixInput),
+    ixFound,
+    drugs.length ? chosen : "",
+    drugs.length ? h("div", { class: "row" }, clear) : "",
+    loading ? h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح الأدوية…") : interactionsResult({ drugs, isCurrent: () => run === ixRun && isIx() })
+  );
+  renderIxSearch();
+}
+
 // ---------------------------------------------------------------- routing + search
 function parseHash(): { q: string | null; id: string | null } {
   const raw = location.hash.replace(/^#/, "");
@@ -646,8 +764,47 @@ function isRx(): boolean {
   return location.hash === "#rx";
 }
 
+function isIx(): boolean {
+  return location.hash.startsWith("#ix=") || location.hash === "#ix";
+}
+
+/** #ix=id1,id2 → the ids (at most 10, no repeats) */
+function ixIdsFromHash(): string[] {
+  let raw = location.hash.replace(/^#ix=?/, "");
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    /* keep as is */
+  }
+  return [...new Set(raw.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 10);
+}
+
+function setIxIds(ids: string[], push: boolean): void {
+  const hash = `#ix=${ids.map(encodeURIComponent).join(",")}`;
+  if (location.hash === hash) {
+    renderIx();
+    return;
+  }
+  if (push && !isIx()) history.pushState({ fromList: true }, "", hash);
+  else history.replaceState(history.state, "", hash);
+  route();
+}
+
 function route(): void {
   document.body.classList.toggle("in-rx", isRx());
+  document.body.classList.toggle("in-ix", isIx());
+  if (isIx()) {
+    state.ix.ids = ixIdsFromHash();
+    const missing = state.ix.ids.filter((id) => !state.ix.drugs.has(id));
+    if (missing.length && state.ready) {
+      lastIxDrugsSeq = ++seq;
+      send({ type: "drugs", seq: lastIxDrugsSeq, ids: missing });
+    }
+    renderIx();
+    renderStatus();
+    window.scrollTo({ top: 0 });
+    return;
+  }
   if (isRx()) {
     if (state.rx.phase === "idle") {
       // nothing chosen (an old link / a reload): back to the home screen

@@ -1,0 +1,322 @@
+// دليل الدواء — interactions and dosing from the FDA drug labels (openFDA, CC0). Pure functions (no page, no
+// network): which label belongs to a drug, where one label names another drug or its class, and the weight-based
+// dose arithmetic. Nothing here is a medical judgement: it only finds and shows the label's own words.
+import { comboKey, productIngredients, type Route } from "./names";
+
+export const ROUTE_AR: Record<Route, string> = {
+  oral: "بالفم",
+  "oral-liquid": "شراب أو نقط بالفم",
+  injection: "حقن",
+  topical: "موضعي",
+  ophthalmic: "للعين",
+  otic: "للأذن",
+  nasal: "للأنف",
+  inhalation: "استنشاق",
+  rectal: "لبوس",
+  vaginal: "مهبلي",
+  other: "تاني",
+};
+
+/** Which file of a key to open for a product taken this way: its own route's label when there is one, else the
+ *  key's first label (with `other` = that label's route, to say so). */
+export function routeFile(index: FdaIndex, key: string, want: Route): { route: string | null; other: string | null } {
+  const routes = index.keys[key]?.[2] ?? [];
+  if (!routes.length) return { route: null, other: null };
+  // a liquid with no liquid label: the by-mouth one, said by the label itself (no warning: same way of taking it)
+  const route: Route = want === "oral-liquid" && !routes.includes("oral-liquid") ? "oral" : want;
+  if (routes[0] === route) return { route: null, other: null };
+  if (routes.includes(route)) return { route, other: null };
+  return { route: null, other: routes[0] };
+}
+
+/** public/fda/index.json */
+export interface FdaIndex {
+  v: number;
+  source: string;
+  exported: string;
+  built: string;
+  /** key → [0 = prescription label / 1 = OTC label, FDA class words of the ingredient, ways of taking it with a
+   *  label (the first = the file <key>.json, the others <key>.<route>.json)] */
+  keys: Record<string, [number, string[], string[]?]>;
+}
+
+/** public/fda/l/<key>.json: one label, only the sections the guide shows */
+export interface LabelFile {
+  k: string;
+  set: string;
+  date: string;
+  rx: boolean;
+  brand: string;
+  route: string[];
+  sec: Partial<Record<SectionKey, string>>;
+}
+
+export type SectionKey = "i" | "c" | "b" | "d" | "p" | "g" | "o" | "n" | "a" | "a2";
+
+export const SECTION_TITLES: Record<SectionKey, string> = {
+  b: "تحذير مهم (Boxed Warning)",
+  c: "موانع الاستعمال",
+  i: "التداخلات الدوائية",
+  n: "ما تستخدموش لو (Do not use)",
+  a: "اسأل الطبيب أو الصيدلي قبل الاستخدام",
+  a2: "اسأل الطبيب قبل الاستخدام",
+  d: "الجرعة وطريقة الاستعمال",
+  o: "طريقة الاستعمال (Directions)",
+  p: "الأطفال (Pediatric use)",
+  g: "كبار السن (Geriatric use)",
+};
+
+/** where interactions are looked for, the strongest wording first */
+export const IX_SECTIONS: readonly SectionKey[] = ["b", "c", "n", "i", "a", "a2"];
+/** what the drug card shows under «الجرعة والنشرة», in this order */
+export const DOSE_SECTIONS: readonly SectionKey[] = ["d", "o", "p", "g", "b", "c"];
+
+export const DAILYMED = "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=";
+
+/** A product's ingredients and the label of each (by key), plus the combination's own label when there is one. */
+export interface Resolved {
+  parts: Array<{ name: string; names: string[]; key: string | null }>;
+  combo: string | null;
+}
+
+export function resolveProduct(activeIngredient: string | null | undefined, index: FdaIndex | null): Resolved {
+  const ings = productIngredients(activeIngredient);
+  const has = (k: string) => Boolean(index && Object.prototype.hasOwnProperty.call(index.keys, k));
+  const parts = ings.map((names) => ({ name: names[0], names, key: names.find(has) ?? null }));
+  const ck = ings.length > 1 ? comboKey(ings.map((n) => n[0])) : "";
+  return { parts, combo: ck && has(ck) ? ck : null };
+}
+
+/** The label's flat text, made readable: a new paragraph before numbered headings («7.1 Anticoagulants …»). */
+export function readableText(raw: string): string {
+  return raw
+    .replace(/\s+(\d{1,2}\.\d{1,2})\s+(?=[A-Z])/g, "\n\n$1 ")
+    .replace(/\s+(\d{1,2})\s+(?=[A-Z][A-Z]+ [A-Z])/g, "\n\n$1 ")
+    .replace(/\s*•\s*/g, "\n• ")
+    .trim();
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** One word or phrase → a case-free whole-word pattern; a space or a hyphen between words, a plural at the end. */
+export function termPattern(term: string): RegExp {
+  const words = term.toLowerCase().split(/[\s-]+/).filter(Boolean).map(escapeRe);
+  const last = words.pop() ?? "";
+  const body = [...words, `${last}(?:s|es)?`].join("[\\s-]+");
+  return new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, "gi");
+}
+
+export interface Mention {
+  /** one sentence of the label */
+  text: string;
+  /** [start, end) of every match inside `text` */
+  ranges: Array<[number, number]>;
+}
+
+/** The label's sentences that name one of the terms (at most `max`), with where. */
+export function findMentions(text: string, terms: string[], max = 4): Mention[] {
+  const pats = [...new Set(terms.map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3))].map(termPattern);
+  if (!pats.length || !text) return [];
+  const out: Mention[] = [];
+  for (const raw of text.split(/(?<=[.;!?])\s+(?=[A-Z(•\d])|\n+/)) {
+    let s = raw.trim();
+    const first = matchRanges(s, pats);
+    if (!first.length) continue;
+    // a very long «sentence» (a table flattened into text): only the part around the first match
+    if (s.length > 700) {
+      let from = Math.max(0, first[0][0] - 300);
+      let to = Math.min(s.length, first[0][0] + 400);
+      if (from > 0) from = s.indexOf(" ", from) + 1 || from;
+      if (to < s.length) to = s.lastIndexOf(" ", to) > first[0][1] ? s.lastIndexOf(" ", to) : to;
+      s = (from > 0 ? "… " : "") + s.slice(from, to).trim() + (to < s.length ? " …" : "");
+    }
+    out.push({ text: s, ranges: matchRanges(s, pats) });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function matchRanges(s: string, pats: RegExp[]): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const p of pats) {
+    p.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = p.exec(s))) ranges.push([m.index, m.index + m[0].length]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  return merged;
+}
+
+/** One drug of the interaction check, as the page knows it. */
+export interface IxDrug {
+  id: string;
+  title: string;
+  resolved: Resolved;
+}
+
+export interface IxHit {
+  /** whose label speaks */
+  from: IxDrug;
+  fromIngredient: string;
+  /** about which drug */
+  about: IxDrug;
+  aboutIngredient: string;
+  /** "name" = the label names it, "class" = the label names its FDA drug class */
+  by: "name" | "class";
+  section: SectionKey;
+  mentions: Mention[];
+  label: LabelFile;
+}
+
+export interface IxResult {
+  hits: IxHit[];
+  /** the same ingredient in two of the drugs (a double dose) */
+  duplicates: Array<{ ingredient: string; drugs: IxDrug[] }>;
+  /** ingredients with no FDA label: not checked */
+  unchecked: Array<{ drug: IxDrug; ingredient: string }>;
+  /** pairs of drugs where no label names the other (nor its class) */
+  quietPairs: Array<[IxDrug, IxDrug]>;
+}
+
+/** All pairs of the chosen drugs, both directions, every section that can carry an interaction. */
+export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<string, LabelFile>): IxResult {
+  const hits: IxHit[] = [];
+  const unchecked: IxResult["unchecked"] = [];
+  const byIngredient = new Map<string, IxDrug[]>();
+  for (const d of drugs) {
+    for (const p of d.resolved.parts) {
+      const id = p.key ?? p.name;
+      const list = byIngredient.get(id) ?? [];
+      if (!list.includes(d)) list.push(d);
+      byIngredient.set(id, list);
+      if (!p.key && !d.resolved.combo) unchecked.push({ drug: d, ingredient: p.name });
+    }
+  }
+  const duplicates = [...byIngredient.entries()].filter(([, ds]) => ds.length > 1).map(([ingredient, ds]) => ({ ingredient, drugs: ds }));
+  const quietPairs: IxResult["quietPairs"] = [];
+  for (let x = 0; x < drugs.length; x++) {
+    for (let y = x + 1; y < drugs.length; y++) {
+      const before = hits.length;
+      for (const [A, B] of [
+        [drugs[x], drugs[y]],
+        [drugs[y], drugs[x]],
+      ] as const) {
+        const sources = labelSources(A, labels);
+        for (const bp of B.resolved.parts) {
+          if (A.resolved.parts.some((ap) => (ap.key ?? ap.name) === (bp.key ?? bp.name))) continue; // a duplicate, said above
+          const nameTerms = [...new Set([...bp.names, bp.name])].filter((t) => t.length >= 4);
+          const classTerms = bp.key ? index.keys[bp.key]?.[1] ?? [] : [];
+          for (const { ingredient, label } of sources) {
+            for (const section of IX_SECTIONS) {
+              const text = label.sec[section];
+              if (!text) continue;
+              const byName = findMentions(text, nameTerms);
+              if (byName.length) {
+                hits.push({ from: A, fromIngredient: ingredient, about: B, aboutIngredient: bp.name, by: "name", section, mentions: byName, label });
+                continue;
+              }
+              const byClass = findMentions(text, classTerms);
+              if (byClass.length) hits.push({ from: A, fromIngredient: ingredient, about: B, aboutIngredient: bp.name, by: "class", section, mentions: byClass, label });
+            }
+          }
+        }
+      }
+      if (hits.length === before) quietPairs.push([drugs[x], drugs[y]]);
+    }
+  }
+  return { hits, duplicates, unchecked, quietPairs };
+}
+
+/** The labels to read for a drug: the combination's own label when there is one, else each ingredient's. */
+export function labelSources(d: IxDrug, labels: Map<string, LabelFile>): Array<{ ingredient: string; label: LabelFile }> {
+  const out: Array<{ ingredient: string; label: LabelFile }> = [];
+  if (d.resolved.combo) {
+    const l = labels.get(d.resolved.combo);
+    if (l) out.push({ ingredient: d.resolved.parts.map((p) => p.name).join(" + "), label: l });
+  }
+  for (const p of d.resolved.parts) {
+    if (!p.key) continue;
+    const l = labels.get(p.key);
+    if (l && !out.some((o) => o.label === l)) out.push({ ingredient: p.name, label: l });
+  }
+  return out;
+}
+
+/** The keys whose label files a set of drugs needs. */
+export function neededKeys(drugs: Array<{ resolved: Resolved }>): string[] {
+  const out = new Set<string>();
+  for (const d of drugs) {
+    if (d.resolved.combo) out.add(d.resolved.combo);
+    for (const p of d.resolved.parts) if (p.key) out.add(p.key);
+  }
+  return [...out];
+}
+
+// ---------------------------------------------------------------- dose arithmetic
+
+/** mg in one ml, from a liquid's name: «120mg/5ml» → 24, «100 mg/ml» → 100, «250mg/5 ml» → 50. null otherwise. */
+export function concentrationOf(name: string | null | undefined): number | null {
+  if (!name) return null;
+  const m = /(\d+(?:\.\d+)?)\s*(mg|mcg|gm?)\s*\/\s*(\d+(?:\.\d+)?)?\s*ml\b/i.exec(name);
+  if (!m) return null;
+  const amount = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const ml = m[3] ? Number(m[3]) : 1;
+  if (!(amount > 0) || !(ml > 0)) return null;
+  const mg = unit === "mcg" ? amount / 1000 : unit.startsWith("g") ? amount * 1000 : amount;
+  return Math.round((mg / ml) * 10000) / 10000;
+}
+
+export interface DoseInput {
+  weightKg: number;
+  /** the dose the user read from the label, in mg per kg */
+  mgPerKg: number;
+  /** is mgPerKg for one dose or for the whole day? */
+  per: "dose" | "day";
+  /** doses a day (for "day": the day's amount is divided by it) */
+  times: number;
+  /** mg in one ml of the liquid; null for tablets */
+  mgPerMl: number | null;
+  /** the label's highest single dose in mg, if the user typed one */
+  maxMgPerDose: number | null;
+}
+
+export interface DoseOutput {
+  mgPerDose: number;
+  mgPerDay: number;
+  mlPerDose: number | null;
+  /** the dose is above the typed highest dose */
+  overMax: boolean;
+}
+
+export type DoseError = "weight" | "dose" | "times" | "conc" | "max";
+
+export function doseCheck(i: DoseInput): DoseError | null {
+  if (!(i.weightKg >= 0.3 && i.weightKg <= 250)) return "weight";
+  if (!(i.mgPerKg > 0 && i.mgPerKg <= 2000)) return "dose";
+  if (!(Number.isInteger(i.times) && i.times >= 1 && i.times <= 12)) return "times";
+  if (i.mgPerMl !== null && !(i.mgPerMl > 0 && i.mgPerMl <= 10000)) return "conc";
+  if (i.maxMgPerDose !== null && !(i.maxMgPerDose > 0)) return "max";
+  return null;
+}
+
+const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+
+/** mg per dose = weight × mg/kg (÷ doses a day when the mg/kg is for the day); ml = mg ÷ (mg in one ml). */
+export function doseCalc(i: DoseInput): DoseOutput {
+  const perDose = i.per === "dose" ? i.weightKg * i.mgPerKg : (i.weightKg * i.mgPerKg) / i.times;
+  return {
+    mgPerDose: round(perDose, 1),
+    mgPerDay: round(perDose * i.times, 1),
+    mlPerDose: i.mgPerMl ? round(perDose / i.mgPerMl, 1) : null,
+    overMax: i.maxMgPerDose !== null && perDose > i.maxMgPerDose + 1e-9,
+  };
+}

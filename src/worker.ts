@@ -43,6 +43,9 @@ ctx.onmessage = (e) => {
       ctx.postMessage({ type: "results", seq: m.seq, q: m.q, total: r.total, items: r.items });
     } else if (m.type === "rx") {
       ctx.postMessage({ type: "rx", seq: m.seq, lines: catalog.matchRx(m.items) });
+    } else if (m.type === "drugs") {
+      const ids = Array.isArray(m.ids) ? m.ids.slice(0, 12).map(String) : [];
+      ctx.postMessage({ type: "drugs", seq: m.seq, items: ids.map((id) => catalog!.get(id)).filter((d): d is NonNullable<typeof d> => Boolean(d)) });
     } else if (m.type === "item") {
       ctx.postMessage({ type: "item", seq: m.seq, id: m.id, drug: catalog.get(m.id), similars: catalog.similars(m.id), alternatives: catalog.alternatives(m.id) });
     }
