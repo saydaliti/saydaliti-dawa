@@ -1,6 +1,8 @@
 // دليل الدواء — the catalog in memory (built once in the Web Worker) and everything asked of it: search, one drug,
 // its similars (same active ingredient) and alternatives (same use, another ingredient). Pure: no DOM, no fetch.
-import { compareKey, formLabel, packText, parsePack, unitPrice, type Pack } from "./pack";
+import { closestNames, formOfText, nameWord } from "./match";
+import { compareKey, formLabel, packText, parsePack, strengthOf, unitPrice, type Pack } from "./pack";
+import type { RxItem } from "../rx-rules";
 import { normalize, queryTokens, skeleton, skeletonText } from "./text";
 import { usageTerms, type UsageTerm } from "./usage";
 
@@ -114,6 +116,10 @@ export class Catalog {
   private readonly byTerm = new Map<string, Entry[]>();
   /** every entry's hay / loose text joined (separator \u0001) + where each entry starts: one indexOf pass finds the
    *  candidates of a word instead of testing 27,000 strings one by one */
+  /** trade-name words (first word of the English name) → their drugs, most popular first; built on the first
+   *  prescription (not at start-up: most visits never read one) */
+  private names: Array<{ word: string; loose: string; popular: boolean }> | null = null;
+  private byName = new Map<string, Entry[]>();
   private hayAll = "";
   private looseAll = "";
   private hayStart: number[] = [];
@@ -336,6 +342,81 @@ export class Catalog {
     return out;
   }
 
+  private nameIndex(): Array<{ word: string; loose: string; popular: boolean }> {
+    if (this.names) return this.names;
+    const list: Array<{ word: string; loose: string; popular: boolean }> = [];
+    for (const e of this.entries) {
+      const w = nameWord(e.d.nameEn);
+      if (!w || /[^a-z]/.test(w)) continue;
+      const got = this.byName.get(w);
+      if (got) got.push(e);
+      else {
+        this.byName.set(w, [e]);
+        list.push({ word: w, loose: skeleton(w), popular: e.d.rank < 300 });
+      }
+    }
+    this.names = list;
+    return list;
+  }
+
+  /**
+   * قراءة الروشتة: each line read by the AI → up to 3 drugs of the catalog. The name is matched to the closest
+   * trade names (handwriting misreads), then the drugs of those names are ordered by how well the written strength
+   * and form fit. A line whose name matches nothing falls back to its active ingredient (when the reader gave one).
+   */
+  matchRx(items: unknown): RxLine[] {
+    const list = Array.isArray(items) ? (items as RxItem[]) : [];
+    const names = list.length ? this.nameIndex() : [];
+    return list.slice(0, 20).map((item) => {
+      const it = item && typeof item === "object" ? item : ({ written: "", confidence: "low" } as unknown as RxItem);
+      const word = nameWord(it.name) ?? nameWord(it.written);
+      const wantStrength = strengthOf(normalize(`${it.strength ?? ""} ${it.strength ? "" : it.written ?? ""}`, { keepSlash: true }));
+      const wantForm = formOfText(it.form) ?? formOfText(it.written);
+      const scored: Array<{ e: Entry; score: number; how: "name" | "ingredient" }> = [];
+      // the other words of the line («extra», «advance», «cold», «plus»…): a drug whose name has them fits better
+      const rest = Array.from(new Set(normalize(`${it.name ?? ""} ${it.written ?? ""}`).split(" "))).filter((w) => w.length >= 3 && !/^\d/.test(w) && w !== word && !/^(tab|tabs|caps?|mg|gm|ml|syrup|susp)$/.test(w));
+      const formFits = (d: Drug) => !wantForm || d.pack?.form === wantForm || (wantForm === "susp" && d.pack?.form === "syrup") || (wantForm === "syrup" && d.pack?.form === "susp");
+      if (word && /^[a-z]+$/.test(word)) {
+        for (const hit of closestNames(word, names, 3)) {
+          for (const e of (this.byName.get(hit.word) ?? []).slice(0, 60)) {
+            const d = shown(e);
+            let score = hit.score;
+            if (wantStrength) score += d.pack?.strength === wantStrength ? 0 : d.pack?.strength ? 0.12 : 0.04;
+            if (wantForm) score += formFits(d) ? 0 : d.pack ? 0.08 : 0.03;
+            if (rest.length) score += 0.06 * (rest.filter((w) => !e.name.includes(` ${w}`)).length / rest.length);
+            scored.push({ e, score, how: "name" });
+          }
+        }
+      } else if (word) {
+        // a name written in Arabic: the normal search
+        for (const d of this.search(word, 3).items) scored.push({ e: this.byId.get(d.id) as Entry, score: 0.2, how: "name" });
+      }
+      if (!scored.length && it.generic) {
+        // by the active ingredient: the search's own order (the ingredient word first), the written strength preferred
+        const gen = normalize(it.generic);
+        this.search(it.generic, 12).items.forEach((d, i) => {
+          // «omeprazole» is not «esomeprazole»: the whole ingredient word first
+          const exact = (this.byId.get(d.id) as Entry).ingredient.includes(` ${gen} `) || (this.byId.get(d.id) as Entry).ingredient.includes(` ${gen.split(" ")[0]} `);
+          const fit = (exact ? 0 : 0.06) + (!wantStrength || d.pack?.strength === wantStrength ? 0 : 0.05) + (formFits(d) ? 0 : 0.03);
+          scored.push({ e: this.byId.get(d.id) as Entry, score: 0.3 + fit + i * 0.001, how: "ingredient" });
+        });
+      }
+      scored.sort((a, b) => a.score - b.score || a.e.d.rank - b.e.d.rank);
+      const seen = new Set<string>();
+      const candidates: RxCandidate[] = [];
+      for (const s of scored) {
+        if (seen.has(s.e.d.id)) continue;
+        seen.add(s.e.d.id);
+        const strengthOk = !wantStrength || s.e.d.pack?.strength === wantStrength;
+        const confidence: RxCandidate["confidence"] =
+          s.how === "name" && s.score <= 0.12 && strengthOk && formFits(s.e.d) && it.confidence !== "low" ? "high" : s.score <= 0.25 ? "medium" : "low";
+        candidates.push({ drug: shown(s.e), how: s.how, confidence });
+        if (candidates.length === 3) break;
+      }
+      return { item: it, candidates };
+    });
+  }
+
   /**
    * البدائل: another active ingredient for the same use. The catalog's category is a dotted list of usage terms
    * ("analgesic.antipyretic.headache"); a drug is an alternative when it shares at least 2 of them (or the only one,
@@ -358,6 +439,19 @@ export class Catalog {
     return { items: list.slice(0, RELATED_LIMIT).map(([e]) => shown(e)), total: list.length, terms };
   }
 }
+export interface RxCandidate {
+  drug: Drug;
+  /** found by the (closest) name, or by the active ingredient */
+  how: "name" | "ingredient";
+  /** high = the name and strength fit; medium = close; low = a guess */
+  confidence: "high" | "medium" | "low";
+}
+
+export interface RxLine {
+  item: RxItem;
+  candidates: RxCandidate[];
+}
+
 export interface SimilarGroup {
   key: string;
   /** «أقراص · 500mg» */
