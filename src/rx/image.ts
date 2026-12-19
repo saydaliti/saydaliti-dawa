@@ -31,20 +31,56 @@ export interface ShrunkImage {
   height: number;
 }
 
+interface Decoded {
+  src: CanvasImageSource;
+  width: number;
+  height: number;
+  close: () => void;
+}
+
+/**
+ * The photo opened for drawing. Three ways, the first that works: createImageBitmap turned upright, createImageBitmap
+ * without options (older iPhones refuse the options), then a plain <img>, which opens every format the phone itself
+ * can show (HEIC photos on iPhone) and is drawn upright by today's browsers.
+ */
+async function decode(file: Blob): Promise<Decoded> {
+  if (typeof createImageBitmap === "function") {
+    for (const opts of [{ imageOrientation: "from-image" } as ImageBitmapOptions, undefined]) {
+      try {
+        const b = opts ? await createImageBitmap(file, opts) : await createImageBitmap(file);
+        if (b.width > 0 && b.height > 0) return { src: b, width: b.width, height: b.height, close: () => b.close() };
+        b.close();
+      } catch {
+        // the next way
+      }
+    }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    await new Promise<void>((ok, no) => {
+      img.onload = () => ok();
+      img.onerror = () => no(new Error(CANT_OPEN));
+      img.src = url;
+    });
+    if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) throw new Error(CANT_OPEN);
+    return { src: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new Error(CANT_OPEN);
+  }
+}
+
 /** The chosen file → a JPEG of at most 1600 px. Throws an Error with an Arabic message. */
 export async function shrinkImage(file: Blob | null | undefined): Promise<ShrunkImage> {
   if (!file || !file.size) throw new Error(NOT_IMAGE);
   if (file.type && !file.type.startsWith("image/")) throw new Error(NOT_IMAGE);
   if (file.size > MAX_INPUT_BYTES) throw new Error(TOO_BIG);
-  let bmp: ImageBitmap;
-  try {
-    bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    throw new Error(CANT_OPEN);
-  }
-  const { w, h } = fitSize(bmp.width, bmp.height);
+  const pic = await decode(file);
+  const { w, h } = fitSize(pic.width, pic.height);
   if (!w || !h) {
-    bmp.close();
+    pic.close();
     throw new Error(CANT_OPEN);
   }
   const canvas = document.createElement("canvas");
@@ -52,13 +88,13 @@ export async function shrinkImage(file: Blob | null | undefined): Promise<Shrunk
   canvas.height = h;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
-    bmp.close();
+    pic.close();
     throw new Error(CANT_OPEN);
   }
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(bmp, 0, 0, w, h);
-  bmp.close();
+  ctx.drawImage(pic.src, 0, 0, w, h);
+  pic.close();
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.82));
   if (!blob) throw new Error(CANT_OPEN);
   return { blob, base64: await blobToBase64(blob), mime: "image/jpeg", width: w, height: h };

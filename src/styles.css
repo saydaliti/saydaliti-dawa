@@ -165,6 +165,15 @@ body.in-rx .filters {
   max-width: 760px;
   margin-inline: auto !important;
 }
+/* iPhone draws its own magnifier inside a search field: the page has its own, so the field is drawn plain */
+.search input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search input::-webkit-search-decoration,
+.search input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+}
 .search input {
   padding: 14px 46px 14px 14px;
   font-size: 1.05rem;
@@ -639,4 +648,11 @@ body.in-rx .detail {
 /* «hidden» يخفي العنصر فعلاً: .btn وغيره بيحطوا display بيغلب على الإخفاء الافتراضي للمتصفح */
 [hidden] {
   display: none !important;
+}
+
+/* «↻» إعادة تحميل: a square icon button */
+.reload {
+  min-width: 34px;
+  font-size: 1.05rem;
+  line-height: 1;
 }
