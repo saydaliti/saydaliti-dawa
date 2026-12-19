@@ -48,7 +48,6 @@ const state = {
   limit: PAGE,
   item: null as Extract<FromWorker, { type: "item" }> | null,
   tab: "similars" as "similars" | "alternatives",
-  offline: false,
   rx: {
     phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
     image: null as ShrunkImage | null,
@@ -158,7 +157,7 @@ function shell(): HTMLElement {
       "a",
       { class: "brand", href: "#", "aria-label": "دليل الدواء — أول الصفحة" },
       h("img", { src: "./logo-mark.png", alt: "", width: 38, height: 38 }),
-      h("span", { class: "brand-text" }, h("span", { class: "brand-name" }, "دليل الدواء"), h("small", {}, "من صيدليتي · مجاني"))
+      h("span", { class: "brand-text" }, h("span", { class: "brand-name" }, "دليل الدواء"))
     ),
     h("div", { class: "row nowrap" }, installBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
   );
@@ -185,26 +184,8 @@ function shell(): HTMLElement {
   const foot = h(
     "footer",
     { class: "foot" },
-    h(
-      "div",
-      { class: "promo" },
-      h("img", { src: "./logo-hero.png", alt: "صيدليتي", width: 64, height: 64 }),
-      h(
-        "div",
-        {},
-        h("strong", {}, "الدليل ده جزء من برنامج صيدليتي"),
-        h("p", {}, "برنامج إدارة صيدليات مصري بالعربي: بيع ومخزون وصلاحية، فحص التداخلات، توصيل وفروع — وبيشتغل من غير نت."),
-        h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "اطلب تجربة مجانية")
-      )
-    ),
-    h(
-      "ul",
-      { class: "notes" },
-      h("li", {}, "الأسعار استرشادية، والسعر الرسمي هو المكتوب على العلبة."),
-      h("li", {}, "للصيادلة والأطباء: الدليل مش بديل عن النشرة الداخلية ولا عن رأي الطبيب، والبدائل اقتراح حسب التصنيف."),
-      h("li", {}, "مفيش تسجيل ولا تتبّع: البحث كله بيحصل على جهازك، وبعد أول فتح بيشتغل من غير نت."),
-      h("li", {}, "قراءة الروشتة بس هي اللي بتبعت صورة، ولما انت تختار: بتروح لخدمة Google Gemini عشان تتقري، وإحنا مش بنحفظ الصورة ولا النتيجة. Google ممكن تحتفظ بيها حسب شروطها، فغطّي اسم المريض قبل التصوير.")
-    ),
+    h("p", { class: "note" }, "الأسعار استرشادية، والدليل مش بديل عن النشرة ولا عن رأي الطبيب."),
+    h("p", { class: "note" }, "قراءة الروشتة بس هي اللي بتبعت صورة (لـ Google Gemini)، وإحنا مش بنحفظها."),
     footerData,
     h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
   );
@@ -259,17 +240,16 @@ function renderStatus(): void {
     return;
   }
   if (!state.ready) {
-    statusLine.replaceChildren(h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز بيانات الأدوية… (أول مرة بس، حوالي 1.5 ميجا)");
+    statusLine.replaceChildren(h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز البيانات…");
     return;
   }
   const parts: Array<Node | string> = [];
   if (state.searched && state.query.trim()) {
-    parts.push(state.total ? `${nf.format(state.total)} نتيجة` : "مفيش نتايج — جرّب جزء من الاسم أو اكتبه بالإنجليزي");
+    parts.push(state.total ? `${nf.format(state.total)} نتيجة` : "مفيش نتايج");
     if (state.total > state.results.length) parts.push(` · أول ${state.results.length}`);
   } else {
     parts.push(`${nf.format(state.count)} صنف · آخر تحديث `, dateEl(state.version));
   }
-  parts.push(" ", h("span", { class: `pill ${state.offline ? "ok" : ""}` }, state.offline ? "✓ يشتغل من غير نت" : "أونلاين"));
   statusLine.replaceChildren(...parts);
 }
 
@@ -293,7 +273,7 @@ function renderResults(): void {
     return;
   }
   if (!state.results.length) {
-    resultsBox.replaceChildren(h("div", { class: "empty" }, h("p", {}, "مفيش دواء بالاسم ده."), h("p", { class: "muted small" }, "جرّب أول كام حرف من الاسم، أو المادة الفعالة بالإنجليزي (مثلاً paracetamol).")));
+    resultsBox.replaceChildren(h("div", { class: "empty" }, h("p", {}, "مفيش دواء بالاسم ده.")));
     return;
   }
   const more = state.total > state.results.length && state.limit < 480 ? h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(state.total - state.results.length)} كمان)`) : null;
@@ -316,9 +296,8 @@ function home(): HTMLElement {
   return h(
     "div",
     { class: "home card" },
+    h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 132, height: 132 }),
     h("h1", {}, "ابحث عن أي دواء مصري"),
-    h("p", {}, `${state.count ? nf.format(state.count) : "أكتر من 27 ألف"} صنف بالاسم الإنجليزي أو العربي، أو المادة الفعالة، أو الشركة — مع المثائل والبدائل ومقارنة سعر القرص.`),
-    h("p", { class: "muted small" }, "جرّب:"),
     h("div", { class: "chips" }, ...chips)
   );
 }
@@ -327,9 +306,7 @@ function renderDetail(): void {
   const id = currentId();
   document.body.classList.toggle("has-detail", Boolean(id));
   if (!id) {
-    detailBox.replaceChildren(
-      state.query.trim() && state.results.length ? h("div", { class: "card pick" }, h("p", {}, "اختار دواء من القايمة عشان تشوف سعره والمثائل والبدائل.")) : ""
-    );
+    detailBox.replaceChildren();
     return;
   }
   const m = state.item;
@@ -443,12 +420,11 @@ function relatedRow(d: Drug, opts: { self?: boolean; cheapest?: boolean; unit?: 
 function similarsPanel(self: Drug, groups: SimilarGroup[], count: number): HTMLElement {
   const panel = h("div", { class: "panel" });
   if (!groups.length || count === 0) {
-    panel.append(h("p", { class: "muted" }, self.ingredientKey ? "مفيش دواء تاني بنفس المادة الفعالة في البيانات." : "المادة الفعالة مش مسجلة للدواء ده، فمش هنقدر نجيب مثائله."));
+    panel.append(h("p", { class: "muted" }, self.ingredientKey ? "مفيش مثائل." : "المادة الفعالة مش مسجلة."));
     return panel;
   }
-  panel.append(h("p", { class: "muted small" }, "نفس المادة الفعالة. المقارنة بسعر الوحدة جوه نفس الشكل والتركيز بس."));
   for (const g of groups) {
-    const sec = h("section", { class: "group" }, h("h3", {}, g.title, g.comparable ? h("small", {}, ` — مترتبة بسعر ال${g.unit}`) : null));
+    const sec = h("section", { class: "group" }, h("h3", {}, g.title));
     const box = h("div", { class: "list-box" });
     for (const d of g.items) box.append(relatedRow(d, { self: d.id === self.id, cheapest: g.cheapestIds.includes(d.id), unit: g.comparable ? g.unit : "" }));
     sec.append(box);
@@ -461,10 +437,10 @@ function similarsPanel(self: Drug, groups: SimilarGroup[], count: number): HTMLE
 function alternativesPanel(items: Drug[], total: number): HTMLElement {
   const panel = h("div", { class: "panel" });
   if (!items.length) {
-    panel.append(h("p", { class: "muted" }, "مفيش بدائل بمادة فعالة تانية لنفس الاستخدام في البيانات."));
+    panel.append(h("p", { class: "muted" }, "مفيش بدائل."));
     return panel;
   }
-  panel.append(h("p", { class: "muted small" }, "مادة فعالة تانية لنفس الاستخدام (حسب التصنيف)، الأشهر الأول. راجع الجرعة والنشرة قبل أي تبديل."));
+  panel.append(h("p", { class: "muted small" }, "راجع الجرعة والنشرة قبل أي تبديل."));
   const box = h("div", { class: "list-box" });
   for (const d of items) {
     const row = relatedRow(d);
@@ -487,9 +463,9 @@ function renderFooterData(): void {
       h("a", { href: safeUrl(a.url, "https://github.com/mahmoudfalous/eg-drugs"), target: "_blank", rel: "noopener", dir: "ltr" }, a.title),
       ` — ${a.author} — رخصة `,
       h("a", { href: safeUrl(a.licenseUrl, "https://creativecommons.org/licenses/by/4.0/"), target: "_blank", rel: "noopener", dir: "ltr" }, a.license),
-      ". اتعدّلت: اتاخدت أعمدة بعينها بس، واتشال الباركود والأسعار الصفر."
-    ),
-    h("p", {}, "إصدار البيانات ", dateEl(state.version), ` · ${nf.format(state.count)} صنف`)
+      " (بتعديل) · إصدار ",
+      dateEl(state.version)
+    )
   );
 }
 
@@ -748,14 +724,7 @@ window.addEventListener("appinstalled", () => {
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register("./sw.js")
-      .then(() => navigator.serviceWorker.ready)
-      .then(() => {
-        state.offline = true;
-        renderStatus();
-      })
-      .catch(() => undefined);
+    navigator.serviceWorker.register("./sw.js").catch(() => undefined);
   });
 }
 

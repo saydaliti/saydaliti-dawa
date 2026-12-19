@@ -192,17 +192,6 @@ a {
   max-width: 760px;
   margin: 0 auto;
 }
-.pick {
-  color: var(--muted);
-}
-.pick p {
-  margin: 0;
-}
-@media (max-width: 899px) {
-  .pick {
-    display: none;
-  }
-}
 @media (min-width: 900px) {
   .layout.split {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
@@ -328,16 +317,22 @@ a {
 }
 
 /* ---------------- home ---------------- */
+.home {
+  text-align: center;
+}
+.hero-logo {
+  display: block;
+  margin: 0 auto 10px;
+  border-radius: 24px;
+}
 .home h1 {
   font-size: 1.3rem;
-  margin: 0 0 6px;
-}
-.home p {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 .chip {
@@ -463,10 +458,6 @@ a {
   font-size: 0.98rem;
   margin: 12px 0 6px;
 }
-.group h3 small {
-  color: var(--muted);
-  font-weight: 400;
-}
 
 /* ---------------- prescription reading ---------------- */
 .rxbox {
@@ -572,31 +563,7 @@ body.in-rx .detail {
   font-size: 0.86rem;
   color: var(--muted);
 }
-.promo {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  background: #fff;
-  border: var(--edge-w) solid var(--edge);
-  border-radius: var(--radius);
-  padding: 14px;
-  color: var(--text);
-}
-.promo img {
-  flex: none;
-  border-radius: 16px;
-}
-.promo strong {
-  font-size: 1.02rem;
-}
-.promo p {
-  margin: 2px 0 8px;
-  color: var(--muted);
-}
-.notes {
-  margin: 14px 0 6px;
-  padding-inline-start: 18px;
-}
+.note,
 .data-note p,
 .copy {
   margin: 4px 0;
@@ -605,10 +572,6 @@ body.in-rx .detail {
   margin-bottom: 18px;
 }
 @media (max-width: 420px) {
-  .promo {
-    flex-direction: column;
-    align-items: flex-start;
-  }
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
