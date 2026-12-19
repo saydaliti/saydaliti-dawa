@@ -48,7 +48,6 @@ const state = {
   limit: PAGE,
   item: null as Extract<FromWorker, { type: "item" }> | null,
   tab: "similars" as "similars" | "alternatives",
-  offline: false,
   rx: {
     phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
     image: null as ShrunkImage | null,
@@ -185,26 +184,8 @@ function shell(): HTMLElement {
   const foot = h(
     "footer",
     { class: "foot" },
-    h(
-      "div",
-      { class: "promo" },
-      h("img", { src: "./logo-hero.png", alt: "صيدليتي", width: 64, height: 64 }),
-      h(
-        "div",
-        {},
-        h("strong", {}, "الدليل ده جزء من برنامج صيدليتي"),
-        h("p", {}, "برنامج إدارة صيدليات مصري بالعربي: بيع ومخزون وصلاحية، فحص التداخلات، توصيل وفروع — وبيشتغل من غير نت."),
-        h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "اطلب تجربة مجانية")
-      )
-    ),
-    h(
-      "ul",
-      { class: "notes" },
-      h("li", {}, "الأسعار استرشادية، والسعر الرسمي هو المكتوب على العلبة."),
-      h("li", {}, "للصيادلة والأطباء: الدليل مش بديل عن النشرة الداخلية ولا عن رأي الطبيب، والبدائل اقتراح حسب التصنيف."),
-      h("li", {}, "مفيش تسجيل ولا تتبّع: البحث كله بيحصل على جهازك، وبعد أول فتح بيشتغل من غير نت."),
-      h("li", {}, "قراءة الروشتة بس هي اللي بتبعت صورة، ولما انت تختار: بتروح لخدمة Google Gemini عشان تتقري، وإحنا مش بنحفظ الصورة ولا النتيجة. Google ممكن تحتفظ بيها حسب شروطها، فغطّي اسم المريض قبل التصوير.")
-    ),
+    h("p", { class: "note" }, "الأسعار استرشادية، والدليل مش بديل عن النشرة ولا عن رأي الطبيب."),
+    h("p", { class: "note" }, "قراءة الروشتة بس هي اللي بتبعت صورة (لـ Google Gemini)، وإحنا مش بنحفظها."),
     footerData,
     h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
   );
