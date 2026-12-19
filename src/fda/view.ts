@@ -265,7 +265,8 @@ export function interactionsResult(v: IxView): HTMLElement {
             "section",
             { class: "ix-pair quiet" },
             h("h3", {}, "مفيش ذكر في النشرات"),
-            h("ul", {}, ...r.quietPairs.map(([a, b]) => h("li", { dir: "ltr" }, `${a.title}  +  ${b.title}`))),
+            // the names keep left-to-right order inside the Arabic list (a «dir=ltr» item would put its bullet outside the page)
+            h("ul", {}, ...r.quietPairs.map(([a, b]) => h("li", {}, h("bdi", { dir: "ltr" }, `${a.title}  +  ${b.title}`)))),
             h("p", { class: "muted small" }, "النشرات مش بتذكر الدوائين دول مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل.")
           )
         );
