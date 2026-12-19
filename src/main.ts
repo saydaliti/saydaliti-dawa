@@ -1,0 +1,588 @@
+// دليل الدواء — the page. Everything is built with DOM nodes and textContent (no HTML from data), no inline styles
+// (CSP). Addresses: «#q=…» (a search, replaced while typing) and «#d=<id>» (a drug card, a new history step, so the
+// phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
+import "./styles.css";
+import type { Attribution, Drug, SimilarGroup } from "./core/catalog";
+import { versionDate } from "./core/data";
+import { changeText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
+import { formLabel, packText } from "./core/pack";
+import type { FromWorker, ToWorker } from "./messages";
+
+export const TRIAL_URL = "https://saydaliti.site/#trial";
+export const SITE_URL = "https://saydaliti.site/";
+const DATA_URL = new URL("./data/drugs.json.gz", document.baseURI).href;
+const PAGE = 60;
+const EXAMPLES = ["panadol", "بنادول", "amoxicillin", "اوجمنتين", "فيتامين د", "omeprazole"];
+
+type Attrs = Record<string, string | number | boolean | null | undefined>;
+type Child = Node | string | null | undefined | false;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+const nf = new Intl.NumberFormat("en-US");
+
+// ---------------------------------------------------------------- state
+const state = {
+  ready: false,
+  error: "",
+  version: "",
+  count: 0,
+  attribution: null as Attribution | null,
+  query: "",
+  total: 0,
+  results: [] as Drug[],
+  searched: "",
+  /** the last text (and list size) sent to the worker */
+  asked: "",
+  limit: PAGE,
+  item: null as Extract<FromWorker, { type: "item" }> | null,
+  tab: "similars" as "similars" | "alternatives",
+  offline: false,
+};
+let seq = 0;
+let lastSearchSeq = 0;
+let lastItemSeq = 0;
+
+// ---------------------------------------------------------------- worker
+let worker: Worker | null = null;
+function send(m: ToWorker): void {
+  worker?.postMessage(m);
+}
+function startWorker(): void {
+  try {
+    worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    fail("المتصفح ده مش بيدعم البحث من غير سيرفر — حدّث المتصفح وافتح الموقع تاني");
+    return;
+  }
+  worker.onmessage = (e: MessageEvent<FromWorker>) => onWorker(e.data);
+  worker.onerror = () => fail("حصلت مشكلة في تحميل البحث — اعمل تحديث للصفحة");
+  send({ type: "load", url: DATA_URL });
+}
+
+function onWorker(m: FromWorker): void {
+  if (!m || typeof m !== "object") return;
+  if (m.type === "ready") {
+    state.ready = true;
+    state.error = "";
+    state.version = m.version;
+    state.count = m.count;
+    state.attribution = m.attribution;
+    renderStatus();
+    renderFooterData();
+    route();
+  } else if (m.type === "error") {
+    fail(m.message);
+  } else if (m.type === "results") {
+    if (m.seq !== lastSearchSeq) return;
+    state.results = Array.isArray(m.items) ? m.items : [];
+    state.total = Number(m.total) || 0;
+    state.searched = m.q;
+    renderResults();
+    renderDetail();
+    renderStatus();
+  } else if (m.type === "item") {
+    if (m.seq !== lastItemSeq) return;
+    state.item = m;
+    renderDetail();
+    // screen readers start at the drug's name
+    document.getElementById("drug-title")?.focus({ preventScroll: true });
+  }
+}
+
+function fail(message: string): void {
+  state.error = message;
+  renderStatus();
+}
+
+// ---------------------------------------------------------------- shell
+const searchInput = h("input", {
+  id: "q",
+  type: "search",
+  inputmode: "search",
+  autocomplete: "off",
+  autocapitalize: "off",
+  spellcheck: "false",
+  enterkeyhint: "search",
+  placeholder: "اسم الدواء بالإنجليزي أو بالعربي، المادة الفعالة، الشركة…",
+  "aria-describedby": "status",
+});
+const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
+const installBtn = h("button", { type: "button", class: "btn small install", hidden: true, "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
+const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
+const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
+const layout = h("div", { class: "layout" }, resultsBox, detailBox);
+const footerData = h("div", { class: "data-note" });
+
+function shell(): HTMLElement {
+  const top = h(
+    "header",
+    { class: "top" },
+    h(
+      "a",
+      { class: "brand", href: "#", "aria-label": "دليل الدواء — أول الصفحة" },
+      h("img", { src: "./logo-mark.png", alt: "", width: 38, height: 38 }),
+      h("span", { class: "brand-text" }, h("span", { class: "brand-name" }, "دليل الدواء"), h("small", {}, "من صيدليتي · مجاني"))
+    ),
+    h("div", { class: "row nowrap" }, installBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
+  );
+  const form = h(
+    "form",
+    { class: "search", role: "search", action: "#" },
+    h("label", { class: "sr", for: "q" }, "ابحث عن دواء"),
+    h("span", { class: "search-ic", "aria-hidden": "true" }, icon()),
+    searchInput
+  );
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    searchInput.blur();
+    runSearch(true);
+  });
+  const foot = h(
+    "footer",
+    { class: "foot" },
+    h(
+      "div",
+      { class: "promo" },
+      h("img", { src: "./logo-hero.png", alt: "صيدليتي", width: 64, height: 64 }),
+      h(
+        "div",
+        {},
+        h("strong", {}, "الدليل ده جزء من برنامج صيدليتي"),
+        h("p", {}, "برنامج إدارة صيدليات مصري بالعربي: بيع ومخزون وصلاحية، فحص التداخلات، توصيل وفروع — وبيشتغل من غير نت."),
+        h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "اطلب تجربة مجانية")
+      )
+    ),
+    h(
+      "ul",
+      { class: "notes" },
+      h("li", {}, "الأسعار استرشادية، والسعر الرسمي هو المكتوب على العلبة."),
+      h("li", {}, "للصيادلة والأطباء: الدليل مش بديل عن النشرة الداخلية ولا عن رأي الطبيب، والبدائل اقتراح حسب التصنيف."),
+      h("li", {}, "مفيش تسجيل ولا تتبّع: البحث كله بيحصل على جهازك، وبعد أول فتح بيشتغل من غير نت.")
+    ),
+    footerData,
+    h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
+  );
+  return h("div", { class: "page" }, top, h("main", { id: "main" }, form, statusLine, layout), foot);
+}
+
+function icon(): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const c = document.createElementNS(ns, "circle");
+  c.setAttribute("cx", "11");
+  c.setAttribute("cy", "11");
+  c.setAttribute("r", "7");
+  const l = document.createElementNS(ns, "path");
+  l.setAttribute("d", "M20 20l-4-4");
+  svg.append(c, l);
+  return svg;
+}
+
+// ---------------------------------------------------------------- pieces
+function drugName(d: Pick<Drug, "nameEn" | "nameAr">, tag: "span" | "h2" = "span", attrs: Attrs = {}): HTMLElement {
+  const p = nameParts(d);
+  return h(
+    tag,
+    { class: "dname", ...attrs },
+    h("span", { class: p.mainIsLatin ? "en" : "ar-main", dir: p.mainIsLatin ? "ltr" : "rtl" }, p.main),
+    p.secondary ? h("span", { class: "ar", dir: "rtl" }, `(${p.secondary})`) : null
+  );
+}
+
+function changeBadge(v: number | null): HTMLElement | null {
+  const t = changeText(v);
+  return t ? h("span", { class: `chg ${Number(v) > 0 ? "up" : "down"}`, dir: "ltr", title: "التغيير عن السعر القديم" }, t) : null;
+}
+
+function resultRow(d: Drug, current: string | null): HTMLElement {
+  const meta = [d.ingredient, d.company].filter(Boolean).join(" · ");
+  return h(
+    "a",
+    { class: `res${d.id === current ? " on" : ""}`, href: `#d=${encodeURIComponent(d.id)}`, "aria-current": d.id === current ? "true" : null },
+    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta", dir: "ltr" }, meta) : null),
+    h("span", { class: "res-price" }, h("b", {}, priceText(d.price)), changeBadge(d.change))
+  );
+}
+
+// ---------------------------------------------------------------- render
+function renderStatus(): void {
+  statusLine.classList.toggle("error", Boolean(state.error));
+  if (state.error) {
+    statusLine.replaceChildren(state.error, " ", retryButton());
+    return;
+  }
+  if (!state.ready) {
+    statusLine.replaceChildren(h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز بيانات الأدوية… (أول مرة بس، حوالي 1.5 ميجا)");
+    return;
+  }
+  const parts: Array<Node | string> = [];
+  if (state.searched && state.query.trim()) {
+    parts.push(state.total ? `${nf.format(state.total)} نتيجة` : "مفيش نتايج — جرّب جزء من الاسم أو اكتبه بالإنجليزي");
+    if (state.total > state.results.length) parts.push(` · أول ${state.results.length}`);
+  } else {
+    parts.push(`${nf.format(state.count)} صنف · آخر تحديث `, dateEl(state.version));
+  }
+  parts.push(" ", h("span", { class: `pill ${state.offline ? "ok" : ""}` }, state.offline ? "✓ يشتغل من غير نت" : "أونلاين"));
+  statusLine.replaceChildren(...parts);
+}
+
+/** a date keeps its order (19-12-2026) inside the Arabic line */
+function dateEl(version: string): HTMLElement {
+  return h("bdi", { dir: "ltr" }, versionDate(version));
+}
+
+function retryButton(): HTMLElement {
+  const b = h("button", { type: "button", class: "btn small" }, "جرّب تاني");
+  b.addEventListener("click", () => location.reload());
+  return b;
+}
+
+function renderResults(): void {
+  const current = currentId();
+  // two columns (list | card) once there is a list or a card; the home screen stays one centered column
+  layout.classList.toggle("split", Boolean(current) || Boolean(state.query.trim() && state.searched && state.results.length));
+  if (!state.query.trim() || !state.searched) {
+    resultsBox.replaceChildren(home());
+    return;
+  }
+  if (!state.results.length) {
+    resultsBox.replaceChildren(h("div", { class: "empty" }, h("p", {}, "مفيش دواء بالاسم ده."), h("p", { class: "muted small" }, "جرّب أول كام حرف من الاسم، أو المادة الفعالة بالإنجليزي (مثلاً paracetamol).")));
+    return;
+  }
+  const more = state.total > state.results.length && state.limit < 480 ? h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(state.total - state.results.length)} كمان)`) : null;
+  more?.addEventListener("click", () => {
+    state.limit += PAGE;
+    search(state.query);
+  });
+  resultsBox.replaceChildren(h("div", { class: "list-box" }, ...state.results.map((d) => resultRow(d, current))), more ?? "");
+}
+
+function home(): HTMLElement {
+  const chips = EXAMPLES.map((q) => {
+    const b = h("button", { type: "button", class: "chip" }, q);
+    b.addEventListener("click", () => {
+      searchInput.value = q;
+      runSearch(true);
+    });
+    return b;
+  });
+  return h(
+    "div",
+    { class: "home card" },
+    h("h1", {}, "ابحث عن أي دواء مصري"),
+    h("p", {}, `${state.count ? nf.format(state.count) : "أكتر من 27 ألف"} صنف بالاسم الإنجليزي أو العربي، أو المادة الفعالة، أو الشركة — مع المثائل والبدائل ومقارنة سعر القرص.`),
+    h("p", { class: "muted small" }, "جرّب:"),
+    h("div", { class: "chips" }, ...chips)
+  );
+}
+
+function renderDetail(): void {
+  const id = currentId();
+  document.body.classList.toggle("has-detail", Boolean(id));
+  if (!id) {
+    detailBox.replaceChildren(
+      state.query.trim() && state.results.length ? h("div", { class: "card pick" }, h("p", {}, "اختار دواء من القايمة عشان تشوف سعره والمثائل والبدائل.")) : ""
+    );
+    return;
+  }
+  const m = state.item;
+  if (!m || m.id !== id) {
+    detailBox.replaceChildren(h("div", { class: "card loading" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح الدواء…"));
+    return;
+  }
+  if (!m.drug) {
+    detailBox.replaceChildren(h("div", { class: "card" }, backButton(), h("p", {}, "الدواء ده مش موجود في الإصدار الحالي من البيانات.")));
+    return;
+  }
+  const d = m.drug;
+  const title = drugName(d, "h2", { tabindex: -1, id: "drug-title" });
+  const facts = h("dl", { class: "facts" });
+  const fact = (label: string, value: Child, wide = false) => facts.append(h("div", { class: wide ? "wide" : null }, h("dt", {}, label), h("dd", {}, value)));
+  if (d.ingredient) fact("المادة الفعالة", h("span", { dir: "ltr" }, d.ingredient), true);
+  if (d.company) fact("الشركة", h("span", { dir: "ltr" }, d.company));
+  const box = [packText(d.pack), d.strips && d.strips > 1 ? `${d.strips} شريط` : ""].filter(Boolean).join(" · ");
+  if (box) fact("العلبة", box);
+  const unit = d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "";
+  if (unit) fact("سعر الوحدة", unit);
+  if (d.priceDate) fact("تاريخ السعر", dateEl(d.priceDate));
+  const terms = m.alternatives.terms;
+  if (terms.length) fact("الاستخدام", h("span", { class: "terms" }, ...terms.map((t) => h("span", { class: "term", dir: t.arabic ? "rtl" : "ltr" }, t.label))), true);
+
+  const simCount = m.similars.reduce((n, g) => n + g.items.filter((x) => x.id !== d.id).length, 0);
+  const simTotal = m.similars.reduce((n, g) => n + g.total - (g.items.some((x) => x.id === d.id) ? 1 : 0), 0);
+  const tabs = tabSet([
+    { key: "similars", label: `المثائل (${nf.format(simTotal)})`, panel: similarsPanel(d, m.similars, simCount) },
+    { key: "alternatives", label: `البدائل (${nf.format(m.alternatives.total)})`, panel: alternativesPanel(m.alternatives.items, m.alternatives.total) },
+  ]);
+  detailBox.replaceChildren(
+    h(
+      "article",
+      { class: "card drug" },
+      backButton(),
+      title,
+      h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
+      facts,
+      tabs
+    )
+  );
+}
+
+function backButton(): HTMLElement {
+  const b = h("button", { type: "button", class: "btn small back" }, "→ رجوع للنتايج");
+  b.addEventListener("click", () => {
+    if (history.state && (history.state as { fromList?: boolean }).fromList) history.back();
+    else setHash(state.query.trim() ? `#q=${encodeURIComponent(state.query.trim())}` : "#", false);
+  });
+  return b;
+}
+
+function tabSet(tabs: Array<{ key: "similars" | "alternatives"; label: string; panel: HTMLElement }>): HTMLElement {
+  const list = h("div", { class: "dtabs", role: "tablist", "aria-label": "المثائل والبدائل" });
+  const wrap = h("div", { class: "dtab-wrap" }, list);
+  const buttons: HTMLButtonElement[] = [];
+  tabs.forEach((t, i) => {
+    const on = state.tab === t.key;
+    const b = h("button", { type: "button", role: "tab", id: `tab-${t.key}`, "aria-controls": `panel-${t.key}`, "aria-selected": on ? "true" : "false", tabindex: on ? 0 : -1 }, t.label);
+    b.addEventListener("click", () => select(i));
+    b.addEventListener("keydown", (e) => {
+      // RTL: the left arrow moves to the next tab
+      const dir = e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0;
+      if (e.key === "Home" || e.key === "End" || dir) {
+        e.preventDefault();
+        const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + dir + tabs.length) % tabs.length;
+        select(next);
+        buttons[next].focus();
+      }
+    });
+    buttons.push(b);
+    list.append(b);
+    t.panel.id = `panel-${t.key}`;
+    t.panel.setAttribute("role", "tabpanel");
+    t.panel.setAttribute("aria-labelledby", `tab-${t.key}`);
+    t.panel.tabIndex = 0;
+    t.panel.hidden = !on;
+    wrap.append(t.panel);
+  });
+  function select(i: number): void {
+    state.tab = tabs[i].key;
+    tabs.forEach((t, j) => {
+      buttons[j].setAttribute("aria-selected", j === i ? "true" : "false");
+      buttons[j].tabIndex = j === i ? 0 : -1;
+      t.panel.hidden = j !== i;
+    });
+  }
+  return wrap;
+}
+
+function relatedRow(d: Drug, opts: { self?: boolean; cheapest?: boolean; unit?: string } = {}): HTMLElement {
+  const unit = opts.unit && d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "";
+  const pack = packText(d.pack);
+  const meta = [pack, d.company].filter(Boolean).join(" · ");
+  const inner: Child[] = [
+    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta", dir: "auto" }, meta) : null),
+    h(
+      "span",
+      { class: "res-price" },
+      h("b", {}, priceText(d.price)),
+      unit ? h("small", { class: "unit" }, unit) : null,
+      opts.cheapest ? h("span", { class: "badge cheap" }, "الأرخص") : null,
+      opts.self ? h("span", { class: "badge self" }, "الصنف ده") : null
+    ),
+  ];
+  if (opts.self) return h("div", { class: "res self" }, ...inner);
+  return h("a", { class: "res", href: `#d=${encodeURIComponent(d.id)}` }, ...inner);
+}
+
+function similarsPanel(self: Drug, groups: SimilarGroup[], count: number): HTMLElement {
+  const panel = h("div", { class: "panel" });
+  if (!groups.length || count === 0) {
+    panel.append(h("p", { class: "muted" }, self.ingredientKey ? "مفيش دواء تاني بنفس المادة الفعالة في البيانات." : "المادة الفعالة مش مسجلة للدواء ده، فمش هنقدر نجيب مثائله."));
+    return panel;
+  }
+  panel.append(h("p", { class: "muted small" }, "نفس المادة الفعالة. المقارنة بسعر الوحدة جوه نفس الشكل والتركيز بس."));
+  for (const g of groups) {
+    const sec = h("section", { class: "group" }, h("h3", {}, g.title, g.comparable ? h("small", {}, ` — مترتبة بسعر ال${g.unit}`) : null));
+    const box = h("div", { class: "list-box" });
+    for (const d of g.items) box.append(relatedRow(d, { self: d.id === self.id, cheapest: g.cheapestIds.includes(d.id), unit: g.comparable ? g.unit : "" }));
+    sec.append(box);
+    if (g.total > g.items.length) sec.append(h("p", { class: "muted small" }, `و${nf.format(g.total - g.items.length)} كمان`));
+    panel.append(sec);
+  }
+  return panel;
+}
+
+function alternativesPanel(items: Drug[], total: number): HTMLElement {
+  const panel = h("div", { class: "panel" });
+  if (!items.length) {
+    panel.append(h("p", { class: "muted" }, "مفيش بدائل بمادة فعالة تانية لنفس الاستخدام في البيانات."));
+    return panel;
+  }
+  panel.append(h("p", { class: "muted small" }, "مادة فعالة تانية لنفس الاستخدام (حسب التصنيف)، الأشهر الأول. راجع الجرعة والنشرة قبل أي تبديل."));
+  const box = h("div", { class: "list-box" });
+  for (const d of items) {
+    const row = relatedRow(d);
+    if (d.ingredient) row.querySelector(".res-main")?.append(h("span", { class: "meta ing", dir: "ltr" }, d.ingredient));
+    box.append(row);
+  }
+  panel.append(box);
+  if (total > items.length) panel.append(h("p", { class: "muted small" }, `و${nf.format(total - items.length)} كمان`));
+  return panel;
+}
+
+function renderFooterData(): void {
+  const a = state.attribution;
+  if (!a) return;
+  footerData.replaceChildren(
+    h(
+      "p",
+      {},
+      "مصدر البيانات: ",
+      h("a", { href: safeUrl(a.url, "https://github.com/mahmoudfalous/eg-drugs"), target: "_blank", rel: "noopener", dir: "ltr" }, a.title),
+      ` — ${a.author} — رخصة `,
+      h("a", { href: safeUrl(a.licenseUrl, "https://creativecommons.org/licenses/by/4.0/"), target: "_blank", rel: "noopener", dir: "ltr" }, a.license),
+      ". اتعدّلت: اتاخدت أعمدة بعينها بس، واتشال الباركود والأسعار الصفر."
+    ),
+    h("p", {}, "إصدار البيانات ", dateEl(state.version), ` · ${nf.format(state.count)} صنف`)
+  );
+}
+
+// ---------------------------------------------------------------- routing + search
+function parseHash(): { q: string | null; id: string | null } {
+  const raw = location.hash.replace(/^#/, "");
+  const m = raw.match(/^(q|d)=(.*)$/);
+  if (!m) return { q: null, id: null };
+  let v = "";
+  try {
+    v = decodeURIComponent(m[2]);
+  } catch {
+    v = m[2];
+  }
+  return m[1] === "q" ? { q: v, id: null } : { q: null, id: v };
+}
+
+function currentId(): string | null {
+  return parseHash().id;
+}
+
+function setHash(hash: string, push: boolean): void {
+  if (location.hash === hash || (hash === "#" && !location.hash)) return;
+  if (push) history.pushState({ fromList: true }, "", hash);
+  else history.replaceState(null, "", hash === "#" ? location.pathname + location.search : hash);
+  route();
+}
+
+function route(): void {
+  const { q, id } = parseHash();
+  if (q !== null) {
+    if (searchInput.value.trim() !== q.trim()) searchInput.value = q;
+    search(q);
+  } else if (!id) {
+    // the plain address → the home screen
+    state.query = "";
+    state.searched = "";
+    state.asked = "";
+    searchInput.value = "";
+  }
+  renderResults();
+  renderDetail();
+  renderStatus();
+  if (id && state.ready && (!state.item || state.item.id !== id)) {
+    lastItemSeq = ++seq;
+    send({ type: "item", seq: lastItemSeq, id });
+    window.scrollTo({ top: 0 });
+  }
+}
+
+/** Asks the worker (once per text; the newest answer wins). */
+function search(raw: string): void {
+  const q = raw.trim();
+  state.query = q;
+  if (!q) {
+    state.searched = "";
+    state.asked = "";
+    return;
+  }
+  if (state.searched !== q && !state.asked.startsWith(`${q}\u0000`)) state.limit = PAGE;
+  const key = `${q}\u0000${state.limit}`;
+  if (!state.ready || state.asked === key) return;
+  state.asked = key;
+  lastSearchSeq = ++seq;
+  send({ type: "search", seq: lastSearchSeq, q, limit: state.limit });
+}
+
+let timer = 0;
+function runSearch(now: boolean): void {
+  window.clearTimeout(timer);
+  const go = () => {
+    const q = searchInput.value.trim();
+    const target = q ? `#q=${encodeURIComponent(q)}` : "";
+    if (location.hash !== target) history.replaceState(null, "", target || location.pathname + location.search);
+    search(q);
+    renderResults();
+    renderDetail();
+    renderStatus();
+  };
+  if (now) go();
+  else timer = window.setTimeout(go, 140);
+}
+
+// a drug opened from the results / similars: a new history step
+document.addEventListener("click", (e) => {
+  const a = (e.target as Element | null)?.closest?.("a[href^='#d=']");
+  if (!a || e.defaultPrevented || (e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey) return;
+  e.preventDefault();
+  setHash(a.getAttribute("href") as string, true);
+});
+window.addEventListener("popstate", route);
+window.addEventListener("hashchange", route);
+searchInput.addEventListener("input", () => runSearch(false));
+
+// ---------------------------------------------------------------- install + offline
+let installEvent: (Event & { prompt?: () => Promise<void> }) | null = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvent = e;
+  installBtn.hidden = false;
+});
+installBtn.addEventListener("click", async () => {
+  installBtn.hidden = true;
+  try {
+    await installEvent?.prompt?.();
+  } catch {
+    /* the user closed it */
+  }
+  installEvent = null;
+});
+window.addEventListener("appinstalled", () => {
+  installBtn.hidden = true;
+});
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => {
+        state.offline = true;
+        renderStatus();
+      })
+      .catch(() => undefined);
+  });
+}
+
+// ---------------------------------------------------------------- start
+document.getElementById("app")?.replaceChildren(shell());
+renderStatus();
+renderResults();
+startWorker();
+route();

@@ -1,0 +1,17 @@
+{
+  "name": "دليل الدواء — صيدليتي",
+  "short_name": "دليل الدواء",
+  "description": "ابحث عن الأدوية المصرية ومثائلها وبدائلها وأسعارها — من غير نت.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#224e35",
+  "theme_color": "#224e35",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

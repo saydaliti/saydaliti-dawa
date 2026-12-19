@@ -1,0 +1,395 @@
+// دليل الدواء — the catalog in memory (built once in the Web Worker) and everything asked of it: search, one drug,
+// its similars (same active ingredient) and alternatives (same use, another ingredient). Pure: no DOM, no fetch.
+import { compareKey, formLabel, packText, parsePack, unitPrice, type Pack } from "./pack";
+import { normalize, queryTokens, skeleton, skeletonText } from "./text";
+import { usageTerms, type UsageTerm } from "./usage";
+
+export const DATA_FORMAT = "saydaliti-drug-finder";
+export const DATA_COLUMNS = [
+  "catalog_id",
+  "name_en",
+  "name_ar",
+  "new_price",
+  "old_price",
+  "price_updated_at",
+  "active_ingredient",
+  "ingredient_key",
+  "manufacturer",
+  "category",
+  "units_per_box",
+] as const;
+
+export const SEARCH_LIMIT = 60;
+export const RELATED_LIMIT = 40;
+
+export interface Attribution {
+  title: string;
+  author: string;
+  url: string;
+  license: string;
+  licenseUrl: string;
+}
+
+export interface FinderData {
+  format: typeof DATA_FORMAT;
+  version: string;
+  attribution: Attribution;
+  columns: string[];
+  rows: unknown[][];
+}
+
+/** One drug as the screens get it (plain data: crosses the worker boundary). */
+export interface Drug {
+  id: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  price: number | null;
+  oldPrice: number | null;
+  /** % change new vs old, one decimal; null when unknown */
+  change: number | null;
+  priceDate: string | null;
+  ingredient: string | null;
+  ingredientKey: string | null;
+  company: string | null;
+  category: string | null;
+  /** strips per box (catalog column) */
+  strips: number | null;
+  /** read from the name: form, count / ml / gm, strength */
+  pack: Pack | null;
+  /** price of one tablet / ml / gm */
+  unitPrice: number | null;
+  /** popularity rank (0 = most popular) */
+  rank: number;
+}
+
+interface Entry {
+  d: Drug;
+  /** pack read yet */
+  packed: boolean;
+  /** " name_en name_ar " normalized */
+  name: string;
+  /** skeleton of the name words */
+  loose: string;
+  ingredient: string;
+  company: string;
+  enStart: string;
+  arStart: string;
+  /** name + ingredient + company: one quick test before the detailed ones */
+  hay: string;
+}
+
+/** Arabic error or null. */
+export function validateData(data: unknown): string | null {
+  const p = data as FinderData;
+  if (!p || typeof p !== "object") return "ملف البيانات غير صالح";
+  if (p.format !== DATA_FORMAT) return "ملف البيانات بصيغة غير معروفة";
+  if (typeof p.version !== "string" || !p.version) return "رقم إصدار البيانات مفقود";
+  if (!Array.isArray(p.columns) || !Array.isArray(p.rows)) return "محتوى البيانات ناقص";
+  for (const c of DATA_COLUMNS) if (!p.columns.includes(c)) return `عمود ناقص في البيانات: ${c}`;
+  if (p.rows.length === 0) return "ملف البيانات فاضي";
+  return null;
+}
+
+// the data file is already tidied (sync_drug_finder_data.cjs): only an untidy text pays for the regex
+const UNTIDY = /\s\s|[\t\n\r]|^\s|\s$/;
+const str = (v: unknown): string | null => {
+  if (typeof v !== "string" || !v) return null;
+  if (!UNTIDY.test(v)) return v;
+  const t = v.replace(/\s+/g, " ").trim();
+  return t || null;
+};
+const pos = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+
+export function priceChange(oldPrice: number | null, price: number | null): number | null {
+  if (!(oldPrice && oldPrice > 0) || !(price && price > 0) || oldPrice === price) return null;
+  return Math.round(((price - oldPrice) / oldPrice) * 1000) / 10;
+}
+
+export class Catalog {
+  readonly version: string;
+  readonly attribution: Attribution;
+  private readonly entries: Entry[] = [];
+  private readonly byId = new Map<string, Entry>();
+  private readonly byIngredient = new Map<string, Entry[]>();
+  private readonly byTerm = new Map<string, Entry[]>();
+  /** every entry's hay / loose text joined (separator \u0001) + where each entry starts: one indexOf pass finds the
+   *  candidates of a word instead of testing 27,000 strings one by one */
+  private hayAll = "";
+  private looseAll = "";
+  private hayStart: number[] = [];
+  private looseStart: number[] = [];
+
+  constructor(data: FinderData) {
+    const err = validateData(data);
+    if (err) throw new Error(err);
+    this.version = data.version;
+    this.attribution = data.attribution;
+    // ingredients / companies repeat thousands of times: normalize each text once
+    const memo = new Map<string, string>();
+    const termMemo = new Map<string, string[]>();
+    const norm = (v: string | null): string => {
+      if (!v) return "";
+      let n = memo.get(v);
+      if (n === undefined) {
+        n = normalize(v);
+        memo.set(v, n);
+      }
+      return n;
+    };
+    const at = Object.fromEntries(DATA_COLUMNS.map((c) => [c, data.columns.indexOf(c)])) as Record<(typeof DATA_COLUMNS)[number], number>;
+    for (const r of data.rows) {
+      if (!Array.isArray(r)) continue;
+      const id = str(r[at.catalog_id] === null || r[at.catalog_id] === undefined ? null : String(r[at.catalog_id]));
+      if (!id || this.byId.has(id)) continue;
+      const nameEn = str(r[at.name_en]);
+      const nameAr = str(r[at.name_ar]);
+      if (!nameEn && !nameAr) continue;
+      const price = pos(r[at.new_price]);
+      const oldPrice = pos(r[at.old_price]);
+      const units = pos(r[at.units_per_box]);
+      const d: Drug = {
+        id,
+        nameEn,
+        nameAr,
+        price,
+        oldPrice,
+        change: priceChange(oldPrice, price),
+        priceDate: str(r[at.price_updated_at]),
+        ingredient: str(r[at.active_ingredient]),
+        ingredientKey: str(r[at.ingredient_key]),
+        company: str(r[at.manufacturer]),
+        category: str(r[at.category]),
+        strips: units !== null ? Math.round(units) : null,
+        // read from the name only when the drug is shown (a quarter of the start-up time otherwise)
+        pack: null,
+        unitPrice: null,
+        rank: this.entries.length,
+      };
+      const en = normalize(nameEn);
+      const ar = normalize(nameAr);
+      const name = ` ${en} ${ar} `;
+      const e: Entry = {
+        d,
+        packed: false,
+        name,
+        loose: ` ${skeletonText(`${en} ${ar}`.trim())} `,
+        ingredient: ` ${norm(d.ingredient)} ${norm(d.ingredientKey)} `,
+        company: ` ${norm(d.company)} `,
+        enStart: en,
+        arStart: ar,
+        hay: "",
+      };
+      e.hay = e.name + e.ingredient + e.company;
+      this.entries.push(e);
+      this.byId.set(id, e);
+      if (d.ingredientKey) push(this.byIngredient, d.ingredientKey, e);
+      if (d.category) {
+        let terms = termMemo.get(d.category);
+        if (!terms) {
+          terms = usageTerms(d.category).map((x) => x.term);
+          termMemo.set(d.category, terms);
+        }
+        for (const t of terms) push(this.byTerm, t, e);
+      }
+    }
+    if (this.entries.length === 0) throw new Error("ملف البيانات فاضي");
+    let off = 0;
+    let loff = 0;
+    const hay: string[] = [];
+    const loose: string[] = [];
+    for (const e of this.entries) {
+      this.hayStart.push(off);
+      this.looseStart.push(loff);
+      hay.push(e.hay);
+      loose.push(e.loose);
+      off += e.hay.length + 1;
+      loff += e.loose.length + 1;
+    }
+    this.hayAll = hay.join("\u0001");
+    this.looseAll = loose.join("\u0001");
+  }
+
+  /** Entries whose text holds `needle` (exact) or whose loose text holds ` looseNeedle`, in rank order. */
+  private candidates(needle: string, looseNeedle: string | null): Entry[] {
+    const found = new Set<number>();
+    const scan = (all: string, starts: number[], n: string) => {
+      let i = all.indexOf(n);
+      while (i !== -1) {
+        // the entry that holds position i: last start ≤ i
+        let lo = 0;
+        let hi = starts.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (starts[mid] <= i) lo = mid;
+          else hi = mid - 1;
+        }
+        found.add(lo);
+        // jump to the next entry: one entry is counted once
+        const next = lo + 1 < starts.length ? starts[lo + 1] : all.length;
+        i = all.indexOf(n, Math.max(i + 1, next));
+      }
+    };
+    scan(this.hayAll, this.hayStart, needle);
+    if (looseNeedle) scan(this.looseAll, this.looseStart, ` ${looseNeedle}`);
+    return Array.from(found)
+      .sort((a, b) => a - b)
+      .map((i) => this.entries[i]);
+  }
+
+  get size(): number {
+    return this.entries.length;
+  }
+
+  get(id: unknown): Drug | null {
+    const e = this.byId.get(String(id ?? ""));
+    return e ? shown(e) : null;
+  }
+
+  /**
+   * Search by English / Arabic name, active ingredient or company. Every word of the query must match.
+   * Order: a word of the name starting with the query word, then inside the name, then the ingredient, then the
+   * company, then the forgiving (loose) spelling; inside each level the name that STARTS with the first word comes
+   * first, then the most popular.
+   */
+  search(query: unknown, limit = SEARCH_LIMIT): { total: number; items: Drug[] } {
+    const tokens = queryTokens(query);
+    if (tokens.length === 0) return { total: 0, items: [] };
+    const looseTokens = tokens.map((t) => (t.length >= 3 && !/^\d/.test(t) ? skeleton(t) : null));
+    const first = tokens[0];
+    const hits: Array<{ e: Entry; score: number }> = [];
+    // the longest word is the rarest: only the drugs holding it are looked at
+    let pick = 0;
+    for (let i = 1; i < tokens.length; i++) if (tokens[i].length > tokens[pick].length) pick = i;
+    const pool = tokens[pick].length >= 2 ? this.candidates(tokens[pick], looseTokens[pick]) : this.entries;
+    for (const e of pool) {
+      let level = 0;
+      for (let i = 0; i < tokens.length && level < 9; i++) {
+        const t = tokens[i];
+        let l = 9;
+        if (e.hay.includes(t)) {
+          if (e.name.includes(` ${t}`)) l = 0;
+          else if (e.name.includes(t)) l = 1;
+          else if (e.ingredient.includes(` ${t}`)) l = 2;
+          else if (e.company.includes(` ${t}`)) l = 3;
+        }
+        const lt = looseTokens[i];
+        if (l === 9 && lt && e.loose.includes(` ${lt}`)) l = 4;
+        if (l > level) level = l;
+      }
+      if (level >= 9) continue;
+      const starts = e.enStart.startsWith(first) || e.arStart.startsWith(first) ? 0 : 1;
+      hits.push({ e, score: level * 2 + starts });
+    }
+    hits.sort((a, b) => a.score - b.score || a.e.d.rank - b.e.d.rank);
+    const n = Math.max(1, Math.min(500, Math.floor(Number(limit) || SEARCH_LIMIT)));
+    return { total: hits.length, items: hits.slice(0, n).map((h) => shown(h.e)) };
+  }
+
+  /**
+   * المثائل: the drug's own active ingredient, grouped by what can be compared (form + strength). Each group holds
+   * the drug itself too when it belongs there (marked by the screen), sorted by unit price. «الأرخص» = the lowest
+   * unit price, only in a group with 2+ priced items. Items whose box can't be read go to one last «غير قابل للمقارنة».
+   */
+  similars(id: unknown): SimilarGroup[] {
+    const self = this.byId.get(String(id ?? ""));
+    if (!self || !self.d.ingredientKey) return [];
+    const all = this.byIngredient.get(self.d.ingredientKey) ?? [];
+    if (all.length < 2) return [];
+    for (const e of all) shown(e);
+    const groups = new Map<string, Drug[]>();
+    const loose: Drug[] = [];
+    for (const e of all) {
+      const key = compareKey(e.d.pack);
+      if (!key || e.d.unitPrice === null) loose.push(e.d);
+      else push(groups, key, e.d);
+    }
+    const selfKey = self.d.unitPrice !== null ? compareKey(self.d.pack) : null;
+    const out: SimilarGroup[] = [];
+    const others: Drug[] = [...loose];
+    for (const [key, items] of groups) {
+      // a form / strength with one item only has nothing to be compared with → «other forms» at the end
+      if (items.length < 2) {
+        others.push(...items);
+        continue;
+      }
+      items.sort((a, b) => (a.unitPrice as number) - (b.unitPrice as number) || (a.price ?? Infinity) - (b.price ?? Infinity) || a.rank - b.rank);
+      const min = items[0].unitPrice as number;
+      const max = items[items.length - 1].unitPrice as number;
+      const sample = items[0].pack as Pack;
+      out.push({
+        key,
+        title: groupTitle(sample),
+        unit: sample.unit,
+        comparable: true,
+        items: items.slice(0, RELATED_LIMIT),
+        total: items.length,
+        // a tie for the lowest price marks every one of them; a group where all cost the same has no «cheapest»
+        cheapestIds: min < max ? items.filter((d) => d.unitPrice === min).map((d) => d.id) : [],
+        hasSelf: key === selfKey,
+      });
+    }
+    out.sort((a, b) => Number(b.hasSelf) - Number(a.hasSelf) || b.total - a.total || a.title.localeCompare(b.title));
+    const rest = others.filter((d) => d.id !== self.d.id).sort((a, b) => a.rank - b.rank);
+    if (rest.length) {
+      out.push({ key: "other", title: "أشكال أو تركيزات تانية (من غير مقارنة سعر)", unit: "", comparable: false, items: rest.slice(0, RELATED_LIMIT), total: rest.length, cheapestIds: [], hasSelf: false });
+    }
+    return out;
+  }
+
+  /**
+   * البدائل: another active ingredient for the same use. The catalog's category is a dotted list of usage terms
+   * ("analgesic.antipyretic.headache"); a drug is an alternative when it shares at least 2 of them (or the only one,
+   * when the drug has one term). More shared terms first, then the most popular.
+   */
+  alternatives(id: unknown): { items: Drug[]; total: number; terms: UsageTerm[] } {
+    const self = this.byId.get(String(id ?? ""));
+    if (!self || !self.d.category) return { items: [], total: 0, terms: [] };
+    const terms = usageTerms(self.d.category);
+    if (terms.length === 0) return { items: [], total: 0, terms };
+    const need = Math.min(2, terms.length);
+    const shared = new Map<Entry, number>();
+    for (const t of terms) for (const e of this.byTerm.get(t.term) ?? []) shared.set(e, (shared.get(e) ?? 0) + 1);
+    const list: Array<[Entry, number]> = [];
+    for (const [e, n] of shared) {
+      if (n < need || e === self || !e.d.ingredientKey || e.d.ingredientKey === self.d.ingredientKey) continue;
+      list.push([e, n]);
+    }
+    list.sort((a, b) => b[1] - a[1] || a[0].d.rank - b[0].d.rank);
+    return { items: list.slice(0, RELATED_LIMIT).map(([e]) => shown(e)), total: list.length, terms };
+  }
+}
+export interface SimilarGroup {
+  key: string;
+  /** «أقراص · 500mg» */
+  title: string;
+  /** Arabic unit of the unit price: قرص، مل … */
+  unit: string;
+  comparable: boolean;
+  items: Drug[];
+  total: number;
+  cheapestIds: string[];
+  /** the drug on screen belongs to this group */
+  hasSelf: boolean;
+}
+
+/** The drug of an entry with its box read (once). */
+function shown(e: Entry): Drug {
+  if (!e.packed) {
+    e.packed = true;
+    e.d.pack = parsePack(e.d.nameEn, e.d.nameAr);
+    e.d.unitPrice = unitPrice(e.d.price, e.d.pack);
+  }
+  return e.d;
+}
+
+function groupTitle(pack: Pack): string {
+  return pack.strength ? `${formLabel(pack)} · ${pack.strength}` : `${formLabel(pack)} (التركيز مش مكتوب في الاسم)`;
+}
+
+function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
+  const list = m.get(k);
+  if (list) list.push(v);
+  else m.set(k, [v]);
+}
+
+export { packText, formLabel };
