@@ -1,0 +1,284 @@
+// دليل الدواء — what the page shows from the FDA labels: the «الجرعة والنشرة» tab of a drug card (the label's own
+// dosing text + a weight calculator) and the result of «فحص التداخلات». DOM nodes and textContent only.
+import type { Drug } from "../core/catalog";
+import { fdaIndex, fdaLabel, fdaLabels, FdaError } from "./load";
+import { productRoute } from "./names";
+import {
+  checkInteractions,
+  concentrationOf,
+  DAILYMED,
+  doseCalc,
+  doseCheck,
+  DOSE_SECTIONS,
+  IX_SECTIONS,
+  labelSources,
+  neededKeys,
+  readableText,
+  resolveProduct,
+  ROUTE_AR,
+  routeFile,
+  SECTION_TITLES,
+  type DoseError,
+  type IxDrug,
+  type IxHit,
+  type LabelFile,
+  type Mention,
+  type SectionKey,
+} from "./match";
+
+type Child = Node | string | null | undefined | false;
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | number | boolean | null | undefined> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+export const FDA_NOTE = "من نشرات FDA الأمريكية (openFDA). للصيدلي أو الطبيب، ومش بديل عن مراجعة نشرة العلبة اللي في إيدك.";
+
+function errorText(e: unknown): string {
+  return e instanceof FdaError ? e.message : "حصلت مشكلة في فتح النشرة — جرّب تاني";
+}
+
+function dateText(d: string): string {
+  return /^\d{8}$/.test(d) ? `${d.slice(6, 8)}-${d.slice(4, 6)}-${d.slice(0, 4)}` : d;
+}
+
+function sourceLink(l: LabelFile): HTMLElement | null {
+  if (!/^[0-9a-f-]{36}$/i.test(l.set)) return null;
+  return h("a", { class: "fda-src", href: `${DAILYMED}${l.set}`, target: "_blank", rel: "noopener noreferrer" }, "النشرة كاملة على DailyMed");
+}
+
+function labelHead(title: string, l: LabelFile): HTMLElement {
+  const meta = [l.brand, l.rx ? "دواء بروشتة" : "من غير روشتة (OTC)", l.date ? `نشرة ${dateText(l.date)}` : ""].filter(Boolean).join(" · ");
+  return h("div", { class: "fda-head" }, h("h3", { dir: "ltr" }, title), h("p", { class: "muted small" }, h("bdi", { dir: "auto" }, meta), " ", sourceLink(l)));
+}
+
+function labelText(raw: string): HTMLElement {
+  return h("div", { class: "fda-text", dir: "ltr", lang: "en" }, readableText(raw));
+}
+
+// ---------------------------------------------------------------- «الجرعة والنشرة»
+
+export function dosePanel(d: Drug, isCurrent: () => boolean): HTMLElement {
+  const panel = h("div", { class: "panel fda" });
+  const body = h("div", {}, h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح النشرة…"));
+  panel.append(h("p", { class: "fda-note", role: "note" }, FDA_NOTE), body, calculator(d));
+  void (async () => {
+    try {
+      const index = await fdaIndex();
+      const r = resolveProduct(d.ingredient, index);
+      const keys = r.combo ? [r.combo] : r.parts.map((p) => p.key).filter((k): k is string => Boolean(k));
+      // the label for this product's way of taking it (a syrup ≠ an injection of the same ingredient)
+      const route = productRoute(d.pack?.form, d.nameEn || d.nameAr);
+      const files = keys.map((k) => ({ k, ...routeFile(index, k, route) }));
+      const got = await Promise.all(files.map((f) => fdaLabel(f.k, f.route)));
+      const labels = new Map<string, LabelFile>();
+      files.forEach((f, i) => got[i] && labels.set(f.k, got[i]!));
+      if (!isCurrent()) return;
+      const blocks: Child[] = [];
+      if (!r.parts.length) blocks.push(h("p", { class: "muted" }, "المادة الفعالة مش مسجلة للصنف ده."));
+      else if (!labels.size) blocks.push(h("p", { class: "muted" }, "مفيش نشرة FDA للمادة الفعالة دي (غالباً مش متسجلة في أمريكا، أو مكمّل غذائي)."));
+      else {
+        if (!r.combo && r.parts.length > 1) blocks.push(h("p", { class: "fda-warn" }, "مفيش نشرة FDA للتركيبة دي مع بعض، فده نشرة كل مادة لوحدها. جرعة التركيبة ممكن تختلف."));
+        const missing = r.combo ? [] : r.parts.filter((p) => !p.key).map((p) => p.name);
+        if (missing.length) blocks.push(h("p", { class: "muted small" }, "مفيش نشرة FDA لـ: ", h("bdi", { dir: "ltr" }, missing.join("، "))));
+        for (const f of files) {
+          const k = f.k;
+          const l = labels.get(k);
+          if (!l) continue;
+          if (f.other) blocks.push(h("p", { class: "fda-warn" }, `مفيش نشرة FDA لـ «${ROUTE_AR[route]}» للمادة دي، فده نشرة «${ROUTE_AR[f.other as keyof typeof ROUTE_AR] ?? f.other}». الجرعة ممكن تختلف.`));
+          const sections = DOSE_SECTIONS.filter((s) => l.sec[s]);
+          blocks.push(
+            h(
+              "section",
+              { class: "fda-label" },
+              labelHead(k.replace(/\+/g, " + "), l),
+              ...sections.map((s, i) => h("details", { class: `fda-sec${s === "b" || s === "c" ? " strong" : ""}`, open: i === 0 }, h("summary", {}, SECTION_TITLES[s]), labelText(l.sec[s] ?? "")))
+            )
+          );
+        }
+      }
+      body.replaceChildren(...blocks.filter((b): b is Node => Boolean(b)));
+    } catch (e) {
+      if (isCurrent()) body.replaceChildren(h("p", { class: "error" }, errorText(e)));
+    }
+  })();
+  return panel;
+}
+
+const DOSE_ERRORS: Record<DoseError, string> = {
+  weight: "اكتب الوزن بالكيلو (من 0.3 لـ 250).",
+  dose: "اكتب الجرعة بالمجم لكل كيلو زي ما في النشرة.",
+  times: "عدد المرات في اليوم من 1 لـ 12.",
+  conc: "التركيز لازم يكون رقم أكبر من صفر.",
+  max: "أقصى جرعة لازم تكون رقم أكبر من صفر.",
+};
+
+function numField(id: string, label: string, opts: { value?: string; hint?: string; step?: string } = {}): { wrap: HTMLElement; input: HTMLInputElement } {
+  const input = h("input", { id, type: "number", inputmode: "decimal", min: "0", step: opts.step ?? "any", value: opts.value ?? null, dir: "ltr" });
+  const wrap = h("label", { class: "calc-f", for: id }, h("span", {}, label), input, opts.hint ? h("small", { class: "muted" }, opts.hint) : null);
+  return { wrap, input };
+}
+
+function calculator(d: Drug): HTMLElement {
+  const conc = concentrationOf(d.nameEn) ?? concentrationOf(d.nameAr);
+  const uid = `c${d.id.replace(/[^a-z0-9]/gi, "")}`;
+  const w = numField(`${uid}-w`, "الوزن (كجم)");
+  const dose = numField(`${uid}-d`, "الجرعة (مجم لكل كجم)", { hint: "من النشرة" });
+  const per = h("select", { id: `${uid}-p` }, h("option", { value: "dose" }, "للجرعة الواحدة"), h("option", { value: "day" }, "في اليوم كله")) as HTMLSelectElement;
+  const times = numField(`${uid}-t`, "كام مرة في اليوم", { value: "3", step: "1" });
+  const c = numField(`${uid}-c`, "التركيز (مجم في 1 مل)", { value: conc ? String(conc) : "", hint: conc ? "من اسم الصنف — اتأكد منه" : "للشراب والنقط بس" });
+  const max = numField(`${uid}-m`, "أقصى جرعة واحدة (مجم)", { hint: "اختياري، من النشرة" });
+  const out = h("div", { class: "calc-out", role: "status", "aria-live": "polite" });
+  const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+  const num = (i: HTMLInputElement) => (i.value.trim() === "" ? NaN : Number(i.value));
+  function update(): void {
+    const input = {
+      weightKg: num(w.input),
+      mgPerKg: num(dose.input),
+      per: per.value === "day" ? ("day" as const) : ("dose" as const),
+      times: num(times.input),
+      mgPerMl: c.input.value.trim() === "" ? null : num(c.input),
+      maxMgPerDose: max.input.value.trim() === "" ? null : num(max.input),
+    };
+    if (w.input.value.trim() === "" || dose.input.value.trim() === "") {
+      out.replaceChildren(h("span", { class: "muted" }, "اكتب الوزن والجرعة اللي في النشرة."));
+      return;
+    }
+    const err = doseCheck(input);
+    if (err) {
+      out.replaceChildren(h("span", { class: "error" }, DOSE_ERRORS[err]));
+      return;
+    }
+    const r = doseCalc(input);
+    out.replaceChildren(
+      h("p", {}, "الجرعة الواحدة: ", h("b", { dir: "ltr" }, `${nf.format(r.mgPerDose)} mg`), r.mlPerDose !== null ? h("span", {}, " = ", h("b", { dir: "ltr" }, `${nf.format(r.mlPerDose)} ml`)) : null),
+      h("p", {}, `في اليوم (${nf.format(input.times)} مرات): `, h("b", { dir: "ltr" }, `${nf.format(r.mgPerDay)} mg`)),
+      r.overMax ? h("p", { class: "error" }, "الجرعة دي أكبر من أقصى جرعة اللي كتبتها. راجع النشرة.") : ""
+    );
+  }
+  for (const el of [w.input, dose.input, times.input, c.input, max.input, per]) el.addEventListener("input", update);
+  update();
+  return h(
+    "section",
+    { class: "calc", "aria-labelledby": `${uid}-h` },
+    h("h3", { id: `${uid}-h` }, "احسب الجرعة بالوزن"),
+    h("p", { class: "muted small" }, "الحاسبة بتضرب بس: الوزن × الجرعة اللي بتكتبها من النشرة. مش بتختار جرعة لوحدها."),
+    h("div", { class: "calc-grid" }, w.wrap, dose.wrap, h("label", { class: "calc-f", for: `${uid}-p` }, h("span", {}, "الجرعة دي"), per), times.wrap, c.wrap, max.wrap),
+    out
+  );
+}
+
+// ---------------------------------------------------------------- «فحص التداخلات»
+
+function marked(m: Mention): HTMLElement {
+  const p = h("p", { class: "fda-quote", dir: "ltr", lang: "en" });
+  let at = 0;
+  for (const [a, b] of m.ranges) {
+    if (a > at) p.append(m.text.slice(at, a));
+    p.append(h("mark", {}, m.text.slice(a, b)));
+    at = b;
+  }
+  if (at < m.text.length) p.append(m.text.slice(at));
+  return p;
+}
+
+function countText(n: number): string {
+  if (n === 1) return "ملاحظة واحدة";
+  if (n === 2) return "ملاحظتين";
+  if (n <= 10) return `${n} ملاحظات`;
+  return `${n} ملاحظة`;
+}
+
+const STRONG: ReadonlySet<SectionKey> = new Set(["b", "c", "n"]);
+
+function hitBlock(hit: IxHit): HTMLElement {
+  const strong = STRONG.has(hit.section);
+  const what = hit.by === "name" ? h("span", {}, "بتذكر ", h("bdi", { dir: "ltr" }, hit.aboutIngredient)) : h("span", {}, "بتذكر مجموعة ", h("bdi", { dir: "ltr" }, hit.aboutIngredient), " (مش بالاسم)");
+  return h(
+    "div",
+    { class: `ix-hit${strong ? " strong" : ""}` },
+    h("p", { class: "ix-line" }, h("span", { class: `badge ${strong ? "danger" : "warn"}` }, SECTION_TITLES[hit.section]), " نشرة ", h("bdi", { dir: "ltr" }, hit.fromIngredient), " ", what),
+    ...hit.mentions.map(marked),
+    h("p", { class: "small" }, sourceLink(hit.label))
+  );
+}
+
+export interface IxView {
+  drugs: Drug[];
+  isCurrent: () => boolean;
+}
+
+/** The result of the check, filled in when the labels are here. */
+export function interactionsResult(v: IxView): HTMLElement {
+  const box = h("div", { class: "ix-result", "aria-live": "polite" });
+  if (v.drugs.length < 2) {
+    box.append(h("p", { class: "muted" }, "ضيف دوائين أو أكتر عشان نفحص التداخلات بينهم."));
+    return box;
+  }
+  box.append(h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفحص النشرات…"));
+  void (async () => {
+    try {
+      const index = await fdaIndex();
+      const drugs: IxDrug[] = v.drugs.map((d) => ({ id: d.id, title: d.nameEn || d.nameAr || d.id, resolved: resolveProduct(d.ingredient, index) }));
+      const labels = await fdaLabels(neededKeys(drugs));
+      if (!v.isCurrent()) return;
+      const r = checkInteractions(drugs, index, labels);
+      const parts: Child[] = [];
+      const pairs = new Map<string, IxHit[]>();
+      for (const hit of r.hits) {
+        const key = [hit.from.id, hit.about.id].sort().join("|");
+        const list = pairs.get(key) ?? [];
+        list.push(hit);
+        pairs.set(key, list);
+      }
+      const strongCount = r.hits.filter((x) => STRONG.has(x.section)).length;
+      parts.push(
+        h(
+          "p",
+          { class: "ix-sum" },
+          r.hits.length || r.duplicates.length
+            ? `لقينا ${countText(r.hits.length + r.duplicates.length)}${strongCount ? `، منهم ${strongCount} في التحذيرات المهمة أو موانع الاستعمال` : ""}.`
+            : "النشرات مش بتذكر أي دواء من دول مع التاني."
+        )
+      );
+      for (const dup of r.duplicates) {
+        parts.push(
+          h("div", { class: "ix-hit strong" }, h("p", { class: "ix-line" }, h("span", { class: "badge danger" }, "نفس المادة الفعالة"), " ", h("bdi", { dir: "ltr" }, dup.ingredient), " موجودة في: ", dup.drugs.map((d) => d.title).join(" و "), ". خلي بالك من الجرعة الزيادة."))
+        );
+      }
+      for (const list of pairs.values()) {
+        const [a, b] = [list[0].from, list[0].about].sort((x, y) => v.drugs.findIndex((d) => d.id === x.id) - v.drugs.findIndex((d) => d.id === y.id));
+        list.sort((x, y) => IX_SECTIONS.indexOf(x.section) - IX_SECTIONS.indexOf(y.section) || (x.by === y.by ? 0 : x.by === "name" ? -1 : 1));
+        parts.push(h("section", { class: "ix-pair" }, h("h3", { dir: "ltr" }, `${a.title}  +  ${b.title}`), ...list.map(hitBlock)));
+      }
+      if (r.quietPairs.length) {
+        parts.push(
+          h(
+            "section",
+            { class: "ix-pair quiet" },
+            h("h3", {}, "مفيش ذكر في النشرات"),
+            h("ul", {}, ...r.quietPairs.map(([a, b]) => h("li", { dir: "ltr" }, `${a.title}  +  ${b.title}`))),
+            h("p", { class: "muted small" }, "النشرات مش بتذكر الدوائين دول مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل.")
+          )
+        );
+      }
+      if (r.unchecked.length) {
+        parts.push(h("p", { class: "fda-warn" }, "مفيش نشرة FDA لـ ", h("bdi", { dir: "ltr" }, [...new Set(r.unchecked.map((u) => u.ingredient))].join("، ")), "، فمتفحصتش. لو فيها مادة مهمة راجعها بنفسك."));
+      }
+      box.replaceChildren(...parts.filter((x): x is Node => Boolean(x)));
+    } catch (e) {
+      if (v.isCurrent()) box.replaceChildren(h("p", { class: "error" }, errorText(e)));
+    }
+  })();
+  return box;
+}
+
+/** Which labels the check reads for one drug (for the list of chosen drugs). */
+export function sourcesFor(drug: IxDrug, labels: Map<string, LabelFile>): string {
+  return labelSources(drug, labels).map((s) => s.ingredient).join("، ");
+}

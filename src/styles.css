@@ -642,3 +642,222 @@ body.in-rx .detail {
 .img-search {
   margin: 0 0 10px;
 }
+
+/* ---------------- FDA labels: «الجرعة والنشرة» + «فحص التداخلات» ---------------- */
+.card-acts {
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+.card-acts .img-search {
+  margin: 0;
+}
+.filters {
+  flex-wrap: wrap;
+}
+.filters .ix-btn {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.fda-note {
+  background: #eef6ff;
+  color: #173a5e;
+  border: 1px solid #b7d3ef;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  margin: 0 0 10px;
+}
+.fda-warn {
+  background: #fff4d6;
+  color: #5c3b00;
+  border: 1px solid #e3c36b;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+.fda-head h3 {
+  font-size: 1rem;
+  margin: 12px 0 2px;
+  text-align: left;
+  text-transform: capitalize;
+}
+.fda-src {
+  white-space: nowrap;
+}
+.fda-sec {
+  border: var(--edge-w) solid var(--edge);
+  border-radius: 10px;
+  background: #fff;
+  margin: 6px 0;
+  padding: 0 10px;
+}
+.fda-sec.strong {
+  border-color: #d99;
+}
+.fda-sec summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 0;
+}
+.fda-text,
+.fda-quote {
+  white-space: pre-wrap;
+  text-align: left;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.fda-text {
+  padding: 0 0 10px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.fda-quote {
+  background: #fff;
+  border-inline-start: 3px solid var(--edge);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 6px 0;
+}
+.fda-quote mark {
+  background: #ffe38a;
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.calc {
+  border-top: var(--edge-w) solid var(--edge);
+  margin-top: 14px;
+  padding-top: 6px;
+}
+.calc h3 {
+  font-size: 1rem;
+  margin: 8px 0 4px;
+}
+.calc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 10px;
+  margin: 8px 0;
+}
+.calc-f {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.88rem;
+}
+.calc-f input,
+.calc-f select {
+  border: var(--edge-w) solid var(--edge-field);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font: inherit;
+  background: #fff;
+  color: var(--text);
+  min-width: 0;
+}
+.calc-out {
+  background: #fff;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+.calc-out p {
+  margin: 2px 0;
+}
+
+.ixbox {
+  display: none;
+}
+body.in-ix .ixbox {
+  display: block;
+  max-width: 760px;
+  margin: 0 auto;
+  width: 100%;
+}
+body.in-ix .results,
+body.in-ix .detail,
+body.in-ix .rxbox {
+  display: none;
+}
+.ix-add-label {
+  display: block;
+  font-weight: 700;
+  margin: 6px 0 4px;
+}
+.ix-search {
+  margin-bottom: 6px;
+}
+button.res {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.res:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ix-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 6px;
+}
+.ix-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #fff;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: 12px;
+  padding: 6px 10px;
+  margin: 0 0 6px;
+}
+.ix-list li .btn {
+  margin-inline-start: auto;
+}
+.ix-result {
+  margin-top: 12px;
+}
+.ix-sum {
+  font-weight: 700;
+}
+.ix-pair {
+  margin: 14px 0;
+}
+.ix-pair h3 {
+  font-size: 1rem;
+  text-align: left;
+  margin: 0 0 6px;
+}
+.ix-pair.quiet ul {
+  margin: 4px 0;
+  padding-inline-start: 18px;
+}
+.ix-hit {
+  background: #fffdf4;
+  border: 1px solid #e3c36b;
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.ix-hit.strong {
+  background: #fff5f5;
+  border-color: #d99;
+}
+.ix-line {
+  margin: 0 0 4px;
+}
+.badge.danger {
+  background: #b3261e;
+  color: #fff;
+}
+.badge.warn {
+  background: #8a5a00;
+  color: #fff;
+}

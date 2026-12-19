@@ -7,6 +7,7 @@ export type ToWorker =
   | { type: "load"; url: string }
   | { type: "search"; seq: number; q: string; limit?: number; field?: SearchField }
   | { type: "item"; seq: number; id: string }
+  | { type: "drugs"; seq: number; ids: string[] }
   | { type: "rx"; seq: number; items: RxItem[] };
 
 export type FromWorker =
@@ -14,6 +15,7 @@ export type FromWorker =
   | { type: "error"; message: string }
   | { type: "results"; seq: number; q: string; total: number; items: Drug[] }
   | { type: "rx"; seq: number; lines: RxLine[] }
+  | { type: "drugs"; seq: number; items: Drug[] }
   | {
       type: "item";
       seq: number;

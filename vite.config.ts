@@ -1,6 +1,7 @@
 // دليل الدواء — dawa.saydaliti.site: Vite build for GitHub Pages (relative base). At build time only:
 // (1) a strict Content-Security-Policy <meta>: scripts, styles, data and the search worker from this site only; the
-//     network only to the site itself and to the `rx-read` function (a prescription photo the user chose to send) —
+//     network only to the site itself (the FDA label files included: they are copies on this site, openFDA is never
+//     asked from the page) and to the `rx-read` function (a prescription photo the user chose to send) —
 //     no tracking, no cookies, no analytics;
 // (2) dist/sw.js with this build's file list (the drug data included) and a version made from their contents, so the
 //     site and the 27,000 drugs open without the internet after the first visit, and a new data file replaces the cache.
@@ -41,8 +42,10 @@ export function publicFiles(dir = PUBLIC_DIR, prefix = ""): string[] {
   return out.sort();
 }
 
-// robots.txt / sitemap.xml / CNAME are for crawlers and GitHub, not for the offline copy
+// robots.txt / sitemap.xml / CNAME are for crawlers and GitHub, not for the offline copy; fda/ = the FDA label
+// files (about 1,300, opened one by one when a card's «الجرعة والنشرة» or «فحص التداخلات» needs them, never all)
 const NOT_CACHED = new Set(["robots.txt", "sitemap.xml", "CNAME"]);
+export const notCached = (f: string) => NOT_CACHED.has(f) || f.startsWith("fda/");
 
 function drugFinderBuild(): Plugin {
   return {
@@ -53,7 +56,7 @@ function drugFinderBuild(): Plugin {
     },
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && f !== "sw.js").sort();
-      const pub = publicFiles().filter((f) => !NOT_CACHED.has(f));
+      const pub = publicFiles().filter((f) => !notCached(f));
       const shell = ["./", "./index.html", ...pub.map((f) => `./${f}`), ...files.map((f) => `./${f}`)];
       const hash = createHash("sha256");
       for (const f of files) {
