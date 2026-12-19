@@ -22,6 +22,13 @@ export const DATA_COLUMNS = [
 ] as const;
 
 export const SEARCH_LIMIT = 60;
+
+/** «فلاتر البحث»: where the words are looked for. «all» = name, active ingredient and company (the usual search). */
+export type SearchField = "all" | "name" | "ingredient" | "company" | "use";
+export const SEARCH_FIELDS: readonly SearchField[] = ["all", "name", "ingredient", "company", "use"];
+export function searchField(v: unknown): SearchField {
+  return SEARCH_FIELDS.includes(v as SearchField) ? (v as SearchField) : "all";
+}
 export const RELATED_LIMIT = 40;
 
 export interface Attribution {
@@ -74,6 +81,8 @@ interface Entry {
   loose: string;
   ingredient: string;
   company: string;
+  /** «الاستخدام»: the category words + the Arabic names of its usage terms, normalized */
+  use: string;
   enStart: string;
   arStart: string;
   /** name + ingredient + company: one quick test before the detailed ones */
@@ -133,6 +142,17 @@ export class Catalog {
     // ingredients / companies repeat thousands of times: normalize each text once
     const memo = new Map<string, string>();
     const termMemo = new Map<string, string[]>();
+    const useMemo = new Map<string, string>();
+    const useText = (category: string | null): string => {
+      if (!category) return " ";
+      let u = useMemo.get(category);
+      if (u === undefined) {
+        const labels = usageTerms(category).filter((x) => x.arabic).map((x) => x.label);
+        u = ` ${normalize([category.replace(/\./g, " "), ...labels].join(" "))} `;
+        useMemo.set(category, u);
+      }
+      return u;
+    };
     const norm = (v: string | null): string => {
       if (!v) return "";
       let n = memo.get(v);
@@ -181,6 +201,7 @@ export class Catalog {
         loose: ` ${skeletonText(`${en} ${ar}`.trim())} `,
         ingredient: ` ${norm(d.ingredient)} ${norm(d.ingredientKey)} `,
         company: ` ${norm(d.company)} `,
+        use: useText(d.category),
         enStart: en,
         arStart: ar,
         hay: "",
@@ -257,7 +278,7 @@ export class Catalog {
    * company, then the forgiving (loose) spelling; inside each level the name that STARTS with the first word comes
    * first, then the most popular.
    */
-  search(query: unknown, limit = SEARCH_LIMIT): { total: number; items: Drug[] } {
+  search(query: unknown, limit = SEARCH_LIMIT, field: unknown = "all"): { total: number; items: Drug[] } {
     const tokens = queryTokens(query);
     if (tokens.length === 0) return { total: 0, items: [] };
     const looseTokens = tokens.map((t) => (t.length >= 3 && !/^\d/.test(t) ? skeleton(t) : null));
@@ -266,6 +287,8 @@ export class Catalog {
     // the longest word is the rarest: only the drugs holding it are looked at
     let pick = 0;
     for (let i = 1; i < tokens.length; i++) if (tokens[i].length > tokens[pick].length) pick = i;
+    const f = searchField(field);
+    if (f !== "all") return this.searchIn(f, tokens, looseTokens, pick, limit);
     const pool = tokens[pick].length >= 2 ? this.candidates(tokens[pick], looseTokens[pick]) : this.entries;
     for (const e of pool) {
       let level = 0;
@@ -280,6 +303,37 @@ export class Catalog {
         }
         const lt = looseTokens[i];
         if (l === 9 && lt && e.loose.includes(` ${lt}`)) l = 4;
+        if (l > level) level = l;
+      }
+      if (level >= 9) continue;
+      const starts = e.enStart.startsWith(first) || e.arStart.startsWith(first) ? 0 : 1;
+      hits.push({ e, score: level * 2 + starts });
+    }
+    hits.sort((a, b) => a.score - b.score || a.e.d.rank - b.e.d.rank);
+    const n = Math.max(1, Math.min(500, Math.floor(Number(limit) || SEARCH_LIMIT)));
+    return { total: hits.length, items: hits.slice(0, n).map((h) => shown(h.e)) };
+  }
+
+  /**
+   * One field only («فلاتر البحث»): every word of the query must be in that field. A word that starts a word of the
+   * field comes before a word found inside one; the trade name also takes the forgiving spelling. Then the name that
+   * starts with the first word, then the most popular.
+   */
+  private searchIn(f: Exclude<SearchField, "all">, tokens: string[], looseTokens: Array<string | null>, pick: number, limit: unknown): { total: number; items: Drug[] } {
+    const first = tokens[0];
+    const text = (e: Entry): string => (f === "name" ? e.name : f === "ingredient" ? e.ingredient : f === "company" ? e.company : e.use);
+    // name / ingredient / company are in the joined text: only the drugs holding the rarest word are looked at
+    const pool = f !== "use" && tokens[pick].length >= 2 ? this.candidates(tokens[pick], f === "name" ? looseTokens[pick] : null) : this.entries;
+    const hits: Array<{ e: Entry; score: number }> = [];
+    for (const e of pool) {
+      const s = text(e);
+      let level = 0;
+      for (let i = 0; i < tokens.length && level < 9; i++) {
+        const t = tokens[i];
+        let l = 9;
+        if (s.includes(` ${t}`)) l = 0;
+        else if (s.includes(t)) l = 1;
+        else if (f === "name" && looseTokens[i] && e.loose.includes(` ${looseTokens[i]}`)) l = 2;
         if (l > level) level = l;
       }
       if (level >= 9) continue;
