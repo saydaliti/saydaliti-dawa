@@ -652,12 +652,29 @@ body.in-rx .detail {
 .card-acts .img-search {
   margin: 0;
 }
-.filters {
-  flex-wrap: wrap;
+.filters .filter-sel {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .filters .ix-btn {
-  margin-inline-start: auto;
+  flex: none;
   white-space: nowrap;
+}
+body.in-ix .status:not(.error) {
+  display: none;
+}
+.ixbox,
+.fda {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ix-list li > a {
+  min-width: 0;
+}
+.fda-lb {
+  font-size: 0.85rem;
+  margin: 4px 0 0;
 }
 .fda-note {
   background: #eef6ff;
