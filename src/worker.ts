@@ -39,7 +39,7 @@ ctx.onmessage = (e) => {
   if (!catalog) return;
   try {
     if (m.type === "search") {
-      const r = catalog.search(m.q, m.limit);
+      const r = catalog.search(m.q, m.limit, m.field);
       ctx.postMessage({ type: "results", seq: m.seq, q: m.q, total: r.total, items: r.items });
     } else if (m.type === "rx") {
       ctx.postMessage({ type: "rx", seq: m.seq, lines: catalog.matchRx(m.items) });

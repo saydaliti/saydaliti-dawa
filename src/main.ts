@@ -2,7 +2,7 @@
 // (CSP). Addresses: «#q=…» (a search, replaced while typing) and «#d=<id>» (a drug card, a new history step, so the
 // phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
 import "./styles.css";
-import type { Attribution, Drug, RxLine, SimilarGroup } from "./core/catalog";
+import type { Attribution, Drug, RxLine, SearchField, SimilarGroup } from "./core/catalog";
 import { versionDate } from "./core/data";
 import { changeText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
 import { formLabel, packText } from "./core/pack";
@@ -15,6 +15,14 @@ export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
 const DATA_URL = new URL("./data/drugs.json.gz", document.baseURI).href;
 const PAGE = 60;
+// «فلاتر البحث»: where the words are looked for (the worker does the search; only the labels live here)
+const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string }> = [
+  { field: "all", label: "الكل", hint: "اسم الدواء، المادة الفعالة، الشركة…" },
+  { field: "name", label: "الاسم التجاري", hint: "الاسم التجاري: panadol، بنادول…" },
+  { field: "ingredient", label: "المادة الفعالة", hint: "المادة الفعالة: paracetamol…" },
+  { field: "company", label: "الشركة", hint: "الشركة: amoun، eva…" },
+  { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…" },
+];
 const EXAMPLES = ["panadol", "بنادول", "amoxicillin", "اوجمنتين", "فيتامين د", "omeprazole"];
 
 type Attrs = Record<string, string | number | boolean | null | undefined>;
@@ -40,6 +48,7 @@ const state = {
   count: 0,
   attribution: null as Attribution | null,
   query: "",
+  field: "all" as SearchField,
   total: 0,
   results: [] as Drug[],
   searched: "",
@@ -137,7 +146,7 @@ const searchInput = h("input", {
   autocapitalize: "off",
   spellcheck: "false",
   enterkeyhint: "search",
-  placeholder: "اسم الدواء، المادة الفعالة، الشركة…",
+  placeholder: FILTERS[0].hint,
   "aria-describedby": "status",
 });
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
@@ -181,13 +190,22 @@ function shell(): HTMLElement {
     if (f) void pickPhoto(f);
   });
   const searchRow = h("div", { class: "search-row" }, form, rxBtn, rxInput);
+  const filterSel = h("select", { id: "f", class: "filter-sel" }, ...FILTERS.map((x) => h("option", { value: x.field }, x.label))) as HTMLSelectElement;
+  filterSel.value = state.field;
+  filterSel.addEventListener("change", () => {
+    const x = FILTERS.find((o) => o.field === filterSel.value) ?? FILTERS[0];
+    state.field = x.field;
+    searchInput.placeholder = x.hint;
+    runSearch(true);
+  });
+  const filters = h("div", { class: "filters" }, h("label", { for: "f" }, "ابحث في"), filterSel);
   const foot = h(
     "footer",
     { class: "foot" },
     footerData,
     h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
   );
-  return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, statusLine, layout), foot);
+  return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
 }
 
 function icon(): SVGSVGElement {
@@ -271,7 +289,7 @@ function renderResults(): void {
     return;
   }
   if (!state.results.length) {
-    resultsBox.replaceChildren(h("div", { class: "empty" }, h("p", {}, "مفيش دواء بالاسم ده.")));
+    resultsBox.replaceChildren(h("div", { class: "empty" }, h("p", {}, state.field === "all" ? "مفيش دواء بالاسم ده." : "مفيش نتايج هنا، جرّب «الكل».")));
     return;
   }
   const more = state.total > state.results.length && state.limit < 480 ? h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(state.total - state.results.length)} كمان)`) : null;
@@ -670,12 +688,13 @@ function search(raw: string): void {
     state.asked = "";
     return;
   }
-  if (state.searched !== q && !state.asked.startsWith(`${q}\u0000`)) state.limit = PAGE;
-  const key = `${q}\u0000${state.limit}`;
+  const ask = `${state.field}\u0000${q}`;
+  if (!state.asked.startsWith(`${ask}\u0000`)) state.limit = PAGE;
+  const key = `${ask}\u0000${state.limit}`;
   if (!state.ready || state.asked === key) return;
   state.asked = key;
   lastSearchSeq = ++seq;
-  send({ type: "search", seq: lastSearchSeq, q, limit: state.limit });
+  send({ type: "search", seq: lastSearchSeq, q, limit: state.limit, field: state.field });
 }
 
 let timer = 0;
