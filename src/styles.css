@@ -571,6 +571,12 @@ body.in-rx .detail {
 .copy {
   margin-bottom: 18px;
 }
+.source summary {
+  display: inline-block;
+  margin: 4px 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
 @media (max-width: 420px) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
