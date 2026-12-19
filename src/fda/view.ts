@@ -100,6 +100,8 @@ export function dosePanel(d: Drug, isCurrent: () => boolean): HTMLElement {
               ...sections.map((s, i) => h("details", { class: `fda-sec${s === "b" || s === "c" ? " strong" : ""}`, open: i === 0 }, h("summary", {}, SECTION_TITLES[s]), labelText(l.sec[s] ?? "")))
             )
           );
+          // US labels give children's weights in pounds
+          if (sections.some((s) => /\(lbs?\)|\blbs?\b|\bpounds?\b/i.test(l.sec[s] ?? ""))) blocks.push(h("p", { class: "muted fda-lb" }, "النشرة كاتبة الوزن بالرطل (lb): الكيلو = 2.2 رطل، يعني 10 كجم = 22 lb."));
         }
       }
       body.replaceChildren(...blocks.filter((b): b is Node => Boolean(b)));
@@ -156,7 +158,8 @@ function calculator(d: Drug): HTMLElement {
     }
     const r = doseCalc(input);
     out.replaceChildren(
-      h("p", {}, "الجرعة الواحدة: ", h("b", { dir: "ltr" }, `${nf.format(r.mgPerDose)} mg`), r.mlPerDose !== null ? h("span", {}, " = ", h("b", { dir: "ltr" }, `${nf.format(r.mlPerDose)} ml`)) : null),
+      // one left-to-right piece, so «180 mg = 7.5 ml» keeps its order in the Arabic line
+      h("p", {}, "الجرعة الواحدة: ", h("bdi", { dir: "ltr" }, h("b", {}, `${nf.format(r.mgPerDose)} mg`), r.mlPerDose !== null ? ` = ` : "", r.mlPerDose !== null ? h("b", {}, `${nf.format(r.mlPerDose)} ml`) : "")),
       h("p", {}, `في اليوم (${nf.format(input.times)} مرات): `, h("b", { dir: "ltr" }, `${nf.format(r.mgPerDay)} mg`)),
       r.overMax ? h("p", { class: "error" }, "الجرعة دي أكبر من أقصى جرعة اللي كتبتها. راجع النشرة.") : ""
     );
