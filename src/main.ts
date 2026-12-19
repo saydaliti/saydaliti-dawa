@@ -141,7 +141,7 @@ const searchInput = h("input", {
   "aria-describedby": "status",
 });
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
-const installBtn = h("button", { type: "button", class: "btn small install", hidden: true, "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
+const installBtn = h("button", { type: "button", class: "btn small install", "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
@@ -707,24 +707,72 @@ window.addEventListener("hashchange", route);
 searchInput.addEventListener("input", () => runSearch(false));
 
 // ---------------------------------------------------------------- install + offline
-let installEvent: (Event & { prompt?: () => Promise<void> }) | null = null;
+// «ثبّت»: where the browser can install a site (Chrome / Edge / Samsung on Android, desktop Chrome) the button opens
+// its own install prompt. Where no site can install itself (iPhone / iPad: Safari and every iOS browser, or a browser
+// that gave no prompt), it opens a short sheet with the steps. Hidden once the guide runs as an installed app.
+type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> };
+let installEvent: InstallPrompt | null = null;
+
+function runsInstalled(): boolean {
+  return window.matchMedia?.("(display-mode: standalone)").matches === true || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+/** iPhone / iPad (iPadOS says «Macintosh» but has touch). */
+function isIos(): boolean {
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+function installSteps(): string[] {
+  if (isIos())
+    return ["دوس على زرار المشاركة (المربع اللي طالع منه سهم ⬆️).", "اختار «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).", "دوس «إضافة»."];
+  return ["افتح قايمة المتصفح (⋮ فوق أو تحت).", "اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».", "دوس «تثبيت»."];
+}
+
+let installSheet: HTMLDialogElement | null = null;
+function showInstallSheet(): void {
+  if (!installSheet) {
+    const close = h("button", { type: "button", class: "btn primary" }, "تمام");
+    installSheet = h(
+      "dialog",
+      { class: "sheet", "aria-labelledby": "install-title" },
+      h("h2", { id: "install-title" }, "ثبّت دليل الدواء على الموبايل"),
+      h("ol", {}, ...installSteps().map((t) => h("li", {}, t))),
+      close
+    );
+    close.addEventListener("click", () => installSheet?.close());
+    installSheet.addEventListener("click", (e) => {
+      if (e.target === installSheet) installSheet?.close();
+    });
+    document.body.append(installSheet);
+  }
+  if (typeof installSheet.showModal === "function") installSheet.showModal();
+  else installSheet.setAttribute("open", "");
+}
+
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
-  installEvent = e;
-  installBtn.hidden = false;
+  installEvent = e as InstallPrompt;
 });
 installBtn.addEventListener("click", async () => {
-  installBtn.hidden = true;
-  try {
-    await installEvent?.prompt?.();
-  } catch {
-    /* the user closed it */
+  const ev = installEvent;
+  if (!ev) {
+    showInstallSheet();
+    return;
   }
-  installEvent = null;
+  installEvent = null; // a prompt can be shown once
+  try {
+    await ev.prompt();
+    const choice = await ev.userChoice;
+    if (choice?.outcome === "accepted") installBtn.hidden = true;
+  } catch {
+    showInstallSheet();
+  }
 });
 window.addEventListener("appinstalled", () => {
   installBtn.hidden = true;
 });
+if (runsInstalled()) installBtn.hidden = true;
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   window.addEventListener("load", () => {

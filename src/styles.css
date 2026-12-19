@@ -80,6 +80,32 @@ a {
   }
 }
 
+/* ---------------- «ثبّت» steps (iPhone / no install prompt) ---------------- */
+.sheet {
+  max-width: 360px;
+  width: calc(100% - 32px);
+  border: var(--edge-w) solid var(--edge);
+  border-radius: var(--radius);
+  padding: 18px;
+  background: #fff;
+  color: var(--text);
+}
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.sheet h2 {
+  font-size: 1.1rem;
+  margin: 0 0 10px;
+}
+.sheet ol {
+  margin: 0 0 14px;
+  padding-inline-start: 20px;
+  line-height: 1.8;
+}
+.sheet .btn {
+  width: 100%;
+}
+
 /* ---------------- search + «اقرأ روشتة» ---------------- */
 .search-row {
   display: flex;
