@@ -190,19 +190,15 @@ function shell(): HTMLElement {
     if (f) void pickPhoto(f);
   });
   const searchRow = h("div", { class: "search-row" }, form, rxBtn, rxInput);
-  const filterBtns = FILTERS.map((x) => {
-    const b = h("button", { type: "button", class: "filter", "aria-pressed": x.field === state.field ? "true" : "false" }, x.label);
-    b.addEventListener("click", () => {
-      if (state.field === x.field) return;
-      state.field = x.field;
-      filterBtns.forEach((o, i) => o.setAttribute("aria-pressed", FILTERS[i].field === x.field ? "true" : "false"));
-      searchInput.placeholder = x.hint;
-      runSearch(true);
-      if (!searchInput.value.trim()) searchInput.focus();
-    });
-    return b;
+  const filterSel = h("select", { id: "f", class: "filter-sel" }, ...FILTERS.map((x) => h("option", { value: x.field }, x.label))) as HTMLSelectElement;
+  filterSel.value = state.field;
+  filterSel.addEventListener("change", () => {
+    const x = FILTERS.find((o) => o.field === filterSel.value) ?? FILTERS[0];
+    state.field = x.field;
+    searchInput.placeholder = x.hint;
+    runSearch(true);
   });
-  const filters = h("div", { class: "filters", role: "group", "aria-label": "ابحث في" }, ...filterBtns);
+  const filters = h("div", { class: "filters" }, h("label", { for: "f" }, "ابحث في"), filterSel);
   const foot = h(
     "footer",
     { class: "foot" },
