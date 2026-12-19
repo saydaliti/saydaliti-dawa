@@ -23,7 +23,6 @@ const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string }
   { field: "company", label: "الشركة", hint: "الشركة: amoun، eva…" },
   { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…" },
 ];
-const EXAMPLES = ["panadol", "بنادول", "amoxicillin", "اوجمنتين", "فيتامين د", "omeprazole"];
 
 type Attrs = Record<string, string | number | boolean | null | undefined>;
 type Child = Node | string | null | undefined | false;
@@ -151,6 +150,7 @@ const searchInput = h("input", {
 });
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
 const installBtn = h("button", { type: "button", class: "btn small install", "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
+const reloadBtn = h("button", { type: "button", class: "btn small reload", "aria-label": "إعادة تحميل الدليل", title: "إعادة تحميل" }, "↻");
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
@@ -168,7 +168,7 @@ function shell(): HTMLElement {
       h("img", { src: "./logo-mark.png", alt: "", width: 38, height: 38 }),
       h("span", { class: "brand-text" }, h("span", { class: "brand-name" }, "دليل الدواء"))
     ),
-    h("div", { class: "row nowrap" }, installBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
+    h("div", { class: "row nowrap" }, installBtn, reloadBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
   );
   const form = h(
     "form",
@@ -301,20 +301,11 @@ function renderResults(): void {
 }
 
 function home(): HTMLElement {
-  const chips = EXAMPLES.map((q) => {
-    const b = h("button", { type: "button", class: "chip" }, q);
-    b.addEventListener("click", () => {
-      searchInput.value = q;
-      runSearch(true);
-    });
-    return b;
-  });
   return h(
     "div",
     { class: "home card" },
     h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 132, height: 132 }),
-    h("h1", {}, "ابحث عن أي دواء مصري"),
-    h("div", { class: "chips" }, ...chips)
+    h("h1", {}, "ابحث عن أي دواء مصري")
   );
 }
 
@@ -773,6 +764,18 @@ function showInstallSheet(): void {
   else installSheet.setAttribute("open", "");
 }
 
+// «↻» إعادة تحميل: an installed app has no browser reload button. Asks the service worker for a new version first
+// (at most 2.5 s, never blocks), then reloads: the page always comes from the network when online.
+reloadBtn.addEventListener("click", async () => {
+  reloadBtn.disabled = true;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg) await Promise.race([reg.update(), new Promise((ok) => setTimeout(ok, 2500))]);
+  } catch {
+    // reload anyway
+  }
+  location.reload();
+});
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installEvent = e as InstallPrompt;
