@@ -18,12 +18,12 @@ export const RX_MAX_PER_DAY = 300;
 export const RX_MAX_PER_DAY_SHARED_KEY = 100;
 export const RX_MAX_ITEMS = 20;
 /** Tried in order, each with its own wait. Measured on Dec 20 on a handwritten prescription (Epicephin, Tavanic,
- *  Doxy…, Flagyl): gemini-flash-latest with low thinking read it right in 31 s; gemini-3.5-flash-lite answered in
+ *  Doxy…, Flagyl): gemini-flash-latest with low thinking read it right in 31 s (a typed one took 61 s while 8 readings ran at once); gemini-3.5-flash-lite answered in
  *  1.3 s but read other medicines (Concor, Jardiance), so it is only the fallback when the big model is busy (429) or
  *  slow. `thinking`: ask for less thinking (the big model thinks a lot by default). */
 export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean; timeoutMs: number }> = [
-  { model: "gemini-flash-latest", thinking: true, timeoutMs: 60_000 },
-  { model: "gemini-3.5-flash-lite", thinking: false, timeoutMs: 15_000 },
+  { model: "gemini-flash-latest", thinking: true, timeoutMs: 70_000 },
+  { model: "gemini-3.5-flash-lite", thinking: false, timeoutMs: 8_000 },
 ];
 /** the whole reading, every model included: under the page's own 90 s wait, so the page always gets an answer */
 export const RX_TOTAL_MS = 80_000;
