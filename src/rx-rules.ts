@@ -17,15 +17,18 @@ export const RX_MAX_PER_NETWORK = 15;
 export const RX_MAX_PER_DAY = 300;
 export const RX_MAX_PER_DAY_SHARED_KEY = 100;
 export const RX_MAX_ITEMS = 20;
-/** The one model that reads Egyptian handwriting right. Measured on Dec 20 on a handwritten prescription (Epicephin,
- *  Tavanic, Doxy…, Flagyl): gemini-flash-latest with low thinking read it right in 31 s; the fast lite models answered
- *  in 1–2 s but read other medicines (Concor, Jardiance), so there is NO fast fallback (Hady, Dec 20): when this model
- *  does not answer, the page says so and the user tries again. `thinking`: ask for less thinking. */
-export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean; timeoutMs: number }> = [
-  { model: "gemini-flash-latest", thinking: true, timeoutMs: 80_000 },
+/** Tried in order. Measured on Dec 19 with the program's key: gemini-3.5-flash-lite read a prescription in 1.3 s;
+ *  gemini-flash-latest was over its quota (429) or gave no reply in 75 s; gemini-flash-lite-latest was busy (503).
+ *  `thinking`: ask for less thinking (only the big model thinks a lot by default). */
+export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean }> = [
+  { model: "gemini-3.5-flash-lite", thinking: false },
+  { model: "gemini-flash-lite-latest", thinking: false },
+  { model: "gemini-flash-latest", thinking: true },
 ];
-/** the whole reading: under the page's own 90 s wait, so the page always gets an answer */
-export const RX_TOTAL_MS = 82_000;
+/** one model's call: a fast model answers in seconds, so a stuck one hands over to the next */
+export const RX_TIMEOUT_MS = 25_000;
+/** the whole reading, every model included: under the page's own 90 s wait, so the page always gets an answer */
+export const RX_TOTAL_MS = 75_000;
 /** less thinking = a much faster reply (a reading took 53–120 s with the default); the function retries without it
  *  when a model refuses the setting */
 export const RX_THINKING_LEVEL = "low";
@@ -167,9 +170,9 @@ export function parseRxText(text: string): RxReply {
   return validateRxReply(JSON.parse(clean));
 }
 
-export type RxRequestCheck = { ok: true; image: string; mime: string; bytes: number; code: string | null } | { ok: false; error: string };
+export type RxRequestCheck = { ok: true; image: string; mime: string; bytes: number } | { ok: false; error: string };
 
-/** The site's request: { image: base64 (no data: prefix), mime, code: the subscription code }. */
+/** The site's request: { image: base64 (no data: prefix), mime }. */
 export function validateRxRequest(body: unknown): RxRequestCheck {
   const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   if (!b) return { ok: false, error: "الطلب مش مقروء." };
@@ -184,57 +187,5 @@ export function validateRxRequest(body: unknown): RxRequestCheck {
   const head = image.slice(0, 16);
   const real = head.startsWith("/9j/") ? "image/jpeg" : head.startsWith("iVBORw0KGgo") ? "image/png" : head.startsWith("UklGR") ? "image/webp" : "";
   if (real !== mime) return { ok: false, error: "الملف مش صورة سليمة." };
-  return { ok: true, image, mime, bytes, code: normalizeSubCode(b.code) };
+  return { ok: true, image, mime, bytes };
 }
-
-// ---------------------------------------------------------------- subscription (Dec 20)
-// Reading a prescription is for subscribers only, from the first reading (Hady, Dec 20: no free readings). The developer program (admin_app) issues a code, stores only its
-// SHA-256 (with this prefix) and an end date; the page sends the code with the photo; rx-read checks it first.
-
-/** «DAWA-XXXX-XXXX-XXXX»: 12 characters from an alphabet without look-alikes (no 0/O, 1/I/L) ≈ 59 bits */
-export const RX_SUB_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-export const RX_SUB_CODE_RE = /^DAWA-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/;
-/** wrong codes a network may try in a day before it is stopped */
-export const RX_SUB_MAX_BAD_PER_DAY = 20;
-/** readings one subscription may take in a day unless the developer set another number */
-export const RX_SUB_DAILY_DEFAULT = 50;
-
-/** What the user typed → «DAWA-XXXX-XXXX-XXXX», or null. Spaces, dashes, lower case and a missing «DAWA» are ok. */
-export function normalizeSubCode(input: unknown): string | null {
-  if (typeof input !== "string" || input.length > 64) return null;
-  let s = input.toUpperCase().replace(/[\s\-_.]/g, "");
-  if (s.startsWith("DAWA")) s = s.slice(4);
-  if (!/^[2-9A-HJKMNP-Z]{12}$/.test(s)) return null;
-  return `DAWA-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
-}
-
-/** The code's SHA-256 (hex) as stored in dawa_rx_subscriptions.code_hash. Web Crypto: Deno, browsers, Node 18+. */
-export async function subCodeHash(code: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`saydaliti-dawa-rx-sub|${code}`));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-export type RxSubState = "active" | "not_started" | "expired" | "revoked";
-
-export function subState(row: { starts_at: string; expires_at: string; revoked_at: string | null }, nowMs: number): RxSubState {
-  if (row.revoked_at) return "revoked";
-  if (Date.parse(row.starts_at) > nowMs) return "not_started";
-  if (Date.parse(row.expires_at) <= nowMs) return "expired";
-  return "active";
-}
-
-/** dd-mm-yyyy in Cairo time */
-export function cairoDate(iso: string): string {
-  const d = new Date(Date.parse(iso) + 2 * 60 * 60 * 1000);
-  return `${String(d.getUTCDate()).padStart(2, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${d.getUTCFullYear()}`;
-}
-
-export const RX_SUB_TEXT = {
-  required: "قراءة الروشتة للمشتركين بس. اكتب كود الاشتراك، أو اطلب اشتراك وهنكلمك.",
-  invalid: "كود الاشتراك ده مش صحيح. راجعه تاني، أو اطلب اشتراك.",
-  revoked: "الاشتراك ده اتوقف. كلّمنا عشان نرجّعه.",
-  notStarted: "الاشتراك ده لسه مبدأش.",
-  expired: (end: string) => `اشتراكك خلص يوم ${end}. جدّده عشان تكمّل قراءة الروشتات.`,
-  tooManyBad: "اتكتب كود غلط كتير من نفس الشبكة النهارده. جرّب بكرة أو كلّمنا.",
-  dailyLimit: (n: number) => `خلصت قراءات اشتراكك النهارده (${n} روشتة في اليوم). جرّب بكرة.`,
-} as const;

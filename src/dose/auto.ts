@@ -2,7 +2,7 @@
 // growth.ts) × the product's concentration → mg and ml per dose. Pure: no DOM. It never invents a dose: no rule, no
 // result. Ranges stay ranges («5 لـ 7.5 مل»): the pharmacist chooses inside what the label says.
 import { weightForAge } from "./growth";
-import type { DoseOption, DoseRule } from "./rules";
+import type { DoseBand, DoseOption, DoseRule } from "./rules";
 
 export const MIN_WEIGHT_KG = 0.5;
 export const MAX_WEIGHT_KG = 150;
@@ -18,6 +18,8 @@ export interface AutoInput {
   mgPerMl: number | null;
   /** doses a day (one of option.times; the first when not given) */
   times?: number;
+  /** drops: measured to 0.1 ml (a dropper) instead of 0.5 ml (a syrup syringe / spoon) */
+  fineMeasure?: boolean;
 }
 
 export type AutoResult =
@@ -37,20 +39,37 @@ export type AutoResult =
       /** the label's ceiling cut the dose */
       capped: boolean;
       firstDay: { mg: number; ml: number | null } | null;
+      /** «every 4–6 hours as needed» (paracetamol, ibuprofen); then `times` = the most doses a day */
+      everyHoursRange: [number, number] | null;
+      asNeeded: boolean;
+      /** the chart row used (table options) */
+      band: string | null;
     }
   | { ok: false; reason: "input" | "weight" | "age" | "old" | "adult" | "times"; message: string };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const half = (v: number) => Math.max(0.5, Math.round(v * 2) / 2);
+// drops are measured with the dropper's 0.1 ml marks: half a ml would be 30 % off a 1.6 ml dose
+const tenth = (v: number) => Math.max(0.1, Math.round(v * 10) / 10);
 
 function ageText(months: number): string {
+  if (months === 24) return "سنتين";
   if (months < 24) return `${months} شهر`;
   return `${Math.round((months / 12) * 10) / 10} سنة`;
 }
 
+/** Is this use for this age (months)? (the option's and the rule's own limits) */
+export function optionFitsAge(rule: DoseRule, option: DoseOption, ageMonths: number): boolean {
+  const lo = Math.max(rule.minAgeMonths ?? 0, option.minAgeMonths ?? 0);
+  const hi = Math.min(rule.maxAgeMonths ?? 216, option.maxAgeMonths ?? 216);
+  return ageMonths >= lo && ageMonths <= hi;
+}
+
 export function autoDose(i: AutoInput): AutoResult {
   const { rule, option } = i;
-  if (!rule || !option || !Array.isArray(option.mgPerKg) || !(option.mgPerKg[0] > 0) || !(option.mgPerKg[1] >= option.mgPerKg[0])) {
+  const byKg = Array.isArray(option?.mgPerKg) && option.mgPerKg[0] > 0 && option.mgPerKg[1] >= option.mgPerKg[0];
+  const byTable = Array.isArray(option?.table) && option.table.length > 0 && option.table.every((b) => b.mg > 0);
+  if (!rule || !option || (!byKg && !byTable)) {
     return { ok: false, reason: "input", message: "القاعدة دي ناقصة. استخدم الحساب اليدوي." };
   }
   // null / undefined = not given; anything else that isn't a number (NaN, text) is a mistake, not «not given»: an
@@ -81,13 +100,39 @@ export function autoDose(i: AutoInput): AutoResult {
   if (rule.adultKg !== null && weight >= rule.adultKg) {
     return { ok: false, reason: "adult", message: `النشرة بتقول: من ${rule.adultKg} كجم يأخد جرعة الكبار. شوف النشرة.` };
   }
-  const times = i.times ?? option.times[0];
+  let times = i.times ?? option.times[0];
   if (!option.times.includes(times)) return { ok: false, reason: "times", message: "عدد المرات ده مش من اللي في النشرة." };
 
-  const perDayLo = option.per === "day" ? weight * option.mgPerKg[0] : weight * option.mgPerKg[0] * times;
-  const perDayHi = option.per === "day" ? weight * option.mgPerKg[1] : weight * option.mgPerKg[1] * times;
-  let lo = perDayLo / times;
-  let hi = perDayHi / times;
+  let lo: number;
+  let hi: number;
+  let band: DoseBand | null = null;
+  if (byTable) {
+    // the chart: by weight when it was typed (the labels: «if possible, use weight»), otherwise by age
+    const table = option.table as readonly DoseBand[];
+    if (!estimated) {
+      band = table.find((b) => weight! >= b.minKg && weight! < b.maxKg) ?? null;
+      if (!band) {
+        return weight < table[0].minKg
+          ? { ok: false, reason: "weight", message: `جدول النشرة بيبدأ من ${table[0].minKg} كجم. الوزن ده أقل — ارجع للطبيب.` }
+          : { ok: false, reason: "adult", message: "الوزن ده أكبر من جدول الأطفال في النشرة. شوف جرعة الكبار." };
+      }
+    } else {
+      band = table.find((b) => age! >= b.minAgeMonths && age! < b.maxAgeMonths) ?? null;
+      if (!band) {
+        return age! < table[0].minAgeMonths
+          ? { ok: false, reason: "age", message: `جدول النشرة بيبدأ من سن ${ageText(table[0].minAgeMonths)}. السن ده أصغر — ارجع للطبيب.` }
+          : { ok: false, reason: "old", message: "السن ده أكبر من جدول الأطفال في النشرة. شوف جرعة الكبار." };
+      }
+    }
+    lo = band.mg;
+    hi = band.mg;
+  } else {
+    const k = option.mgPerKg as readonly [number, number];
+    const perDayLo = option.per === "day" ? weight * k[0] : weight * k[0] * times;
+    const perDayHi = option.per === "day" ? weight * k[1] : weight * k[1] * times;
+    lo = perDayLo / times;
+    hi = perDayHi / times;
+  }
   let capped = false;
   if (option.maxMgPerDose !== undefined) {
     if (hi > option.maxMgPerDose) capped = true;
@@ -99,6 +144,14 @@ export function autoDose(i: AutoInput): AutoResult {
     if (hi > capDose + 1e-9) capped = true;
     lo = Math.min(lo, capDose);
     hi = Math.min(hi, capDose);
+  }
+  // «as needed» (every 4–6 h, at most N a day): a per-kg daily ceiling lowers HOW MANY doses, never the dose
+  if (option.everyHours && option.maxMgPerKgDay !== undefined) {
+    const allowed = Math.floor((option.maxMgPerKgDay * weight) / hi + 1e-9);
+    if (allowed < times) {
+      times = Math.max(1, allowed);
+      capped = true;
+    }
   }
   const conc = i.mgPerMl !== null && i.mgPerMl !== undefined && i.mgPerMl > 0 && i.mgPerMl <= 10000 ? i.mgPerMl : null;
   const ml = (mg: number) => (conc ? r1(mg / conc) : null);
@@ -113,10 +166,13 @@ export function autoDose(i: AutoInput): AutoResult {
     estimated,
     times,
     everyHours: Math.round(24 / times),
+    everyHoursRange: option.everyHours ? [option.everyHours[0], option.everyHours[1]] : null,
+    asNeeded: Boolean(option.everyHours),
+    band: band ? band.label : null,
     mgPerDose: [r1(lo), r1(hi)],
     mgPerDay: [r1(lo * times), r1(hi * times)],
     mlPerDose: conc ? [ml(lo) as number, ml(hi) as number] : null,
-    mlMeasured: conc ? [half(lo / conc), half(hi / conc)] : null,
+    mlMeasured: conc ? (i.fineMeasure ? [tenth(lo / conc), tenth(hi / conc)] : [half(lo / conc), half(hi / conc)]) : null,
     capped,
     firstDay: firstMg !== null ? { mg: r1(firstMg), ml: ml(firstMg) } : null,
   };

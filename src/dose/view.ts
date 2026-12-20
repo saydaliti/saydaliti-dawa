@@ -3,7 +3,7 @@
 import type { Drug } from "../core/catalog";
 import type { Resolved } from "../fda/match";
 import { doseConcentration } from "../fda/match";
-import { autoDose, rangeText, type AutoResult } from "./auto";
+import { autoDose, optionFitsAge, rangeText, type AutoResult } from "./auto";
 import { MAX_AGE_MONTHS } from "./growth";
 import { ruleFor, type DoseOption, type DoseRule } from "./rules";
 
@@ -36,14 +36,29 @@ function everyText(hours: number, times: number): string {
 
 /** The result, as the pharmacist reads it out: «5 مل كل 8 ساعات (= 200 مجم)». */
 export function resultLines(res: Extract<AutoResult, { ok: true }>, option: DoseOption): { main: string; mg: string; notes: string[] } {
-  const every = everyText(res.everyHours, res.times);
-  const mg = `${rangeText(res.mgPerDose, "مجم")} للجرعة · ${rangeText(res.mgPerDay, "مجم")} في اليوم`;
+  const every = res.everyHoursRange ? `كل ${res.everyHoursRange[0]}–${res.everyHoursRange[1]} ساعات عند اللزوم` : everyText(res.everyHours, res.times);
+  const mg = `${rangeText(res.mgPerDose, "مجم")} للجرعة · ${res.asNeeded ? "لحد " : ""}${rangeText(res.mgPerDay, "مجم")} في اليوم`;
   const main = res.mlMeasured ? `${rangeText(res.mlMeasured, "مل")} ${every}` : `${rangeText(res.mgPerDose, "مجم")} ${every}`;
   const notes: string[] = [];
   if (res.mlPerDose && (res.mlPerDose[0] !== res.mlMeasured?.[0] || res.mlPerDose[1] !== res.mlMeasured?.[1])) notes.push(`بالظبط ${rangeText(res.mlPerDose, "مل")}، اتقرّبت لأقرب نص مل.`);
   if (res.firstDay) notes.push(`أول يوم: ${res.firstDay.ml !== null ? `${String(res.firstDay.ml)} مل (= ${String(res.firstDay.mg)} مجم)` : `${String(res.firstDay.mg)} مجم`} مرة واحدة، وبعدها الجرعة دي.`);
+  if (res.asNeeded) notes.push(`بحد أقصى ${res.times === 1 ? "مرة واحدة" : `${res.times} مرات`} في اليوم.`);
+  if (res.band) notes.push(`من جدول النشرة: ${res.band}${res.estimated ? " (بالسن)" : " (بالوزن)"}.`);
   if (option.days) notes.push(`المدة في النشرة: ${option.days}.`);
   return { main, mg, notes };
+}
+
+/** Drops are many times stronger than the syrup of the same drug (paracetamol 100 mg/ml vs 24 mg/ml): the classic
+ *  overdose. A name that says drops — or, for a drug whose drops and syrups never share a strength, a drops-strength
+ *  concentration (paracetamol ≥ 80 mg/ml) — gets a red line above the result and a dropper's 0.1 ml. A strong SYRUP
+ *  (azithromycin 200/5 = 40, Augmentin ES = 120 mg/ml) is not drops. */
+export function isDropsRisk(mgPerMl: number | null, name: string, rule?: Pick<DoseRule, "dropsFromMgPerMl"> | null): boolean {
+  if (/\bdrops?\b|نقط/i.test(name)) return true;
+  return rule?.dropsFromMgPerMl !== undefined && mgPerMl !== null && mgPerMl >= rule.dropsFromMgPerMl;
+}
+function dropsWarning(mgPerMl: number | null, name: string, rule: DoseRule): HTMLElement | "" {
+  if (!isDropsRisk(mgPerMl, name, rule)) return "";
+  return h("p", { class: "error drops-warn" }, `تنبيه: ده نقط${mgPerMl ? ` (${String(mgPerMl)} مجم في 1 مل)` : ""}. النقط أقوى من الشراب بكتير — اتأكد من التركيز وقيس بالقطارة (0.1 مل) قبل ما تدي الجرعة.`);
 }
 
 export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElement {
@@ -74,7 +89,7 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
   function fillTimes(): void {
     const o = option();
     timesSel.replaceChildren(...o.times.map((t) => h("option", { value: String(t) }, t === 1 ? "مرة في اليوم" : `${t} مرات في اليوم`)));
-    timesSel.closest(".calc-f")?.toggleAttribute("hidden", o.times.length < 2);
+    timesSel.closest(".calc-f")?.toggleAttribute("hidden", o.times.length < 2 || Boolean(o.everyHours));
   }
   const num = (i: HTMLInputElement) => (i.value.trim() === "" ? null : Number(i.value));
 
@@ -88,7 +103,19 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
       out.replaceChildren(h("p", { class: "muted" }, "اكتب الوزن، أو السن لو الوزن مش معروف."));
       return;
     }
-    const res = autoDose({ rule, option: o, weightKg: w, ageMonths, mgPerMl: num(concIn), times: Number(timesSel.value) || o.times[0] });
+    // the age was typed and the chosen use isn't for it (ibuprofen 6 months–2 years vs 2–12 years): move to the first
+    // use that is, and say so — the pharmacist can still pick another
+    if (ageMonths !== null && Number.isFinite(ageMonths) && !optionFitsAge(rule, o, ageMonths)) {
+      const fit = rule.options.find((x) => optionFitsAge(rule, x, ageMonths));
+      if (fit && fit.id !== o.id) {
+        opt.value = fit.id;
+        fillTimes();
+        setQuote();
+        update();
+        return;
+      }
+    }
+    const res = autoDose({ rule, option: o, weightKg: w, ageMonths, mgPerMl: num(concIn), times: Number(timesSel.value) || o.times[0], fineMeasure: isDropsRisk(num(concIn), `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule) });
     if (!res.ok) {
       weightHint.textContent = "";
       out.replaceChildren(h("p", { class: "error" }, res.message));
@@ -96,7 +123,9 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
     }
     weightHint.textContent = res.estimated ? `وزن تقديري ${String(res.weightKg)} كجم — عدّله لو تعرف الوزن الفعلي` : "";
     const t = resultLines(res, o);
+    const c = num(concIn);
     out.replaceChildren(
+      dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
       h("p", { class: "auto-main" }, t.main),
       h("p", { class: "auto-mg" }, t.mg),
       res.estimated ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",

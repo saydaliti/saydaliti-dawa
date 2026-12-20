@@ -270,7 +270,15 @@ export function neededKeys(drugs: Array<{ resolved: Resolved }>): string[] {
 export function concentrationOf(name: string | null | undefined): number | null {
   if (!name) return null;
   const m = /(\d+(?:\.\d+)?)\s*(mg|mcg|gm?)\s*\/\s*(\d+(?:\.\d+)?)?\s*ml\b/i.exec(name);
-  if (!m) return null;
+  if (!m) {
+    // «ibufen 2% susp.»: a liquid's percent is grams in 100 ml (2% = 20 mg in 1 ml)
+    const pct = /(\d+(?:\.\d+)?)\s*%/.exec(name);
+    if (pct && /susp|syrup|syp|drops?|solution|soln|liquid|elixir|\bml\b/i.test(name)) {
+      const v = Number(pct[1]);
+      return v > 0 && v <= 100 ? Math.round(v * 10 * 10000) / 10000 : null;
+    }
+    return null;
+  }
   const amount = Number(m[1]);
   const unit = m[2].toLowerCase();
   const ml = m[3] ? Number(m[3]) : 1;

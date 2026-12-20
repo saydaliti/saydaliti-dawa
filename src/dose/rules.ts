@@ -1,4 +1,5 @@
-// دليل الدواء — جدول قواعد الجرعة التلقائية (المضادات الحيوية للأطفال، الدفعة الأولى — قرار هادي 20-12-2026).
+// دليل الدواء — جدول قواعد الجرعة التلقائية (قرارات هادي 20-12-2026): الدفعة الأولى المضادات الحيوية للأطفال،
+// والتانية خافض الحرارة والمسكن (باراسيتامول بجدول النشرة، إيبوبروفين بالكيلو).
 // Sources, in this order: (1) the FDA label file the site already carries (public/fda/l/<label>.json) — `quote` /
 // `limitQuote` are its own sentences, word for word (tests/dawa-dosing.test.ts checks they are in the file);
 // (2) other OFFICIAL pages only (a full FDA label PDF, the UK SmPC on medicines.org.uk) in `sources`, with the link,
@@ -22,12 +23,33 @@ export interface WebSource {
   gives: string;
 }
 
+/** One row of a label's dosing chart: this weight OR this age → this dose (mg). Weight first, as the labels say. */
+export interface DoseBand {
+  minKg: number;
+  /** up to, not including (the next band starts here) */
+  maxKg: number;
+  minAgeMonths: number;
+  /** up to, not including */
+  maxAgeMonths: number;
+  mg: number;
+  /** Arabic, for the result line («2–3 سنين / 11–16 كجم») */
+  label: string;
+}
+
 export interface DoseOption {
   id: string;
   /** Arabic name of the use (otitis, severe …) */
   label: string;
-  /** mg per kg, low–high (the same twice for a single number) */
-  mgPerKg: readonly [number, number];
+  /** mg per kg, low–high (the same twice for a single number); absent for a `table` option */
+  mgPerKg?: readonly [number, number];
+  /** a fixed dose in mg by weight (first) or age, as the paracetamol labels give it; mgPerKg is not used then */
+  table?: readonly DoseBand[];
+  /** «every 4–6 hours as needed»: the hours between doses (low–high), instead of 24 ÷ times */
+  everyHours?: readonly [number, number];
+  /** with everyHours: the most doses in 24 hours (`times` is then [this]) */
+  maxDosesPerDay?: number;
+  /** a ceiling per kg per day (ibuprofen 30 mg/kg/day): fewer doses a day when one dose is big */
+  maxMgPerKgDay?: number;
   /** the mg/kg is for the whole day (divided) or for one dose */
   per: "day" | "dose";
   /** doses a day the label gives (the first is the default) */
@@ -71,6 +93,8 @@ export interface DoseRule {
   maxAgeMonths?: number;
   /** from this weight the label says: the adult dose */
   adultKg: number | null;
+  /** a concentration this high is the drops of this drug, not its syrup (paracetamol drops 100 mg/ml vs syrup ≤ 50) */
+  dropsFromMgPerMl?: number;
   /** sources for the rule-wide numbers (adult weight, ages) when not in the label file */
   sources?: readonly WebSource[];
   options: readonly DoseOption[];
@@ -568,6 +592,127 @@ export const DOSE_RULES: readonly DoseRule[] = [
         sources: [
           { org: "FDA", title: "CEFTIN (cefuroxime axetil) for oral suspension — Table 2", url: "https://www.accessdata.fda.gov/drugsatfda_docs/label/2019/050605s051,050672s037lbl.pdf", revised: "04/2019", quote: "Impetigo 30 mg/kg 1,000 mg 10", gives: "30 مجم/كجم/يوم، أقصى 1000 مجم/يوم" },
           { org: "UK SmPC", title: "Zinnat 125mg/5ml granules for oral suspension — Table 2", url: "https://www.medicines.org.uk/emc/product/3814/smpc", revised: "15/06/2023", quote: "15 mg/kg twice daily to a maximum of 250 mg twice daily", gives: "15 مجم/كجم مرتين، أقصى 250 مجم للجرعة" },
+        ],
+      },
+    ],
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-20",
+  },
+  // ---------------- الدفعة التانية: خافض الحرارة والمسكن (قرار هادي 20-12-2026 — الأحوط بين المصادر)
+  {
+    key: "acetaminophen",
+    label: "acetaminophen.oral-liquid",
+    name: "باراسيتامول (شراب)",
+    dropsFromMgPerMl: 80,
+    minAgeMonths: 24,
+    maxAgeMonths: 143,
+    adultKg: 43.1,
+    options: [
+      {
+        id: "table",
+        label: "حرارة أو ألم — جدول النشرة",
+        per: "dose",
+        times: [4],
+        everyHours: [4, 6],
+        maxDosesPerDay: 4,
+        maxMgPerKgDay: 60,
+        table: [
+          { minKg: 10.9, maxKg: 16.3, minAgeMonths: 24, maxAgeMonths: 48, mg: 160, label: "2–3 سنين / 11–16 كجم" },
+          { minKg: 16.3, maxKg: 21.8, minAgeMonths: 48, maxAgeMonths: 72, mg: 240, label: "4–5 سنين / 16–21 كجم" },
+          { minKg: 21.8, maxKg: 27.2, minAgeMonths: 72, maxAgeMonths: 108, mg: 250, label: "6–8 سنين / 22–27 كجم" },
+          { minKg: 27.2, maxKg: 32.7, minAgeMonths: 108, maxAgeMonths: 132, mg: 375, label: "9–10 سنين / 27–32 كجم" },
+          { minKg: 32.7, maxKg: 43.1, minAgeMonths: 132, maxAgeMonths: 144, mg: 480, label: "11 سنة / 33–43 كجم" },
+        ],
+        note: "الجرعة الأقل في كل سن بين جدول FDA (160 مجم/5 مل) والبريطانية (120 و250 مجم/5 مل)، و4 مرات بالكتير (FDA بتقول 5). تحت سنتين: ارجع للطبيب (FDA). ما تديهوش مع أي دوا تاني فيه باراسيتامول.",
+        quote: "Weight (lbs) under 24 24-35 36-47 48-59 60-71 72-95 Age (years) under 2 2 to 3 4 to 5 6 to 8 9 to 10 11 Dosage Teaspoonful (tsp) consult Physician 1 tsp (5 mL) 1 1/2 tsp (7.5 mL) 2 tsp (10 mL) 2 1/2 tsp (12.5 mL) 3 tsp (15 mL)",
+        limitQuote: "do not give more than 5 doses in 24 hours",
+        sources: [
+          { org: "FDA", title: "CHILDRENS TYLENOL acetaminophen suspension", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=3162733b-9382-39f1-e063-6294a90ac420", revised: "DailyMed (اتشافت 20-12-2026)", quote: "ACETAMINOPHEN 160 mg in 5 mL", gives: "تركيز الشراب اللي جدول FDA معمول عليه: 160 مجم في 5 مل" },
+          { org: "UK SmPC", title: "Boots Paracetamol 120 mg/5 ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/6144/smpc", revised: "03/07/2026", quote: "Leave at least 4 hours between doses.", gives: "2–4 سنين 7.5 مل (180 مجم)، 4–6 سنين 10 مل (240 مجم)، 4 مرات بالكتير، كل 4 ساعات على الأقل" },
+          { org: "UK SmPC", title: "Paracetamol 250 mg/5 ml oral suspension", url: "https://www.medicines.org.uk/emc/product/100829/smpc", revised: "20/11/2025", quote: "Children aged 6 to 12 years:", gives: "6–8 سنين 5 مل (250 مجم)، 8–10 سنين 7.5 مل (375)، 10–12 سنة 10 مل (500)، 4 مرات بالكتير" },
+          { org: "UK SmPC", title: "Paracetamol Adult 500mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/2853/smpc", revised: "emc 03-09-2025", quote: "The maximum daily dose should not exceed 60mg/kg/day", gives: "أقصى 60 مجم/كجم في اليوم (للي وزنهم أقل من 50 كجم)" },
+        ],
+      },
+    ],
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-20",
+  },
+  {
+    key: "ibuprofen",
+    label: "ibuprofen.oral-liquid",
+    name: "إيبوبروفين (شراب)",
+    minAgeMonths: 6,
+    maxAgeMonths: 143,
+    adultKg: 40,
+    sources: [
+      { org: "FDA", title: "IBUPROFEN ORAL SUSPENSION, USP (Rx)", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=72b32512-05c7-4113-b0cc-de9c97de2abb", revised: "DailyMed (اتشافت 20-12-2026)", quote: "For reduction of fever in patients aged 6 months up to 2 years of age.", gives: "FDA (بروشتة): من 6 شهور" },
+      { org: "UK SmPC", title: "Boots 3 Months Plus Ibuprofen 100mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/4580/smpc", revised: "emc 28-08-2025", quote: "with dosing intervals of 6 to 8 hours.", gives: "البريطانية: من 3 شهور، كل 6–8 ساعات (أخدنا الأحوط: من 6 شهور)" },
+    ],
+    options: [
+      {
+        id: "over2",
+        label: "حرارة أو ألم — من سنتين لـ 12 سنة",
+        mgPerKg: [20, 30],
+        per: "day",
+        times: [3, 4],
+        minAgeMonths: 24,
+        maxMgPerDose: 300,
+        note: "الجرعة اليومية بتتقسم على 3 أو 4 مرات (كل 6–8 ساعات). أقصى جرعة 300 مجم (أكبر جرعة في جدول الأطفال في المصدرين).",
+        sources: [
+          { org: "UK SmPC", title: "Boots 3 Months Plus Ibuprofen 100mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/4580/smpc", revised: "emc 28-08-2025", quote: "20 – 30 mg per kg of body weight", gives: "20–30 مجم/كجم/يوم مقسمة، كل 6–8 ساعات" },
+          { org: "UK SmPC", title: "Nurofen for Children 3 months to 12 years", url: "https://www.medicines.org.uk/emc/product/396/smpc", revised: "emc 2025", quote: "three 5ml doses may be taken 3 times in 24 hours", gives: "10–12 سنة (31–40 كجم): 300 مجم 3 مرات — أكبر جرعة للأطفال" },
+          { org: "FDA", title: "IBUPROFEN suspension (OTC)", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=9de61620-6750-4fb6-89a4-fe451ab8d99f", revised: "08/2024", quote: "do not use more than 4 times a day", gives: "FDA (من غير روشتة): 4 مرات بالكتير، وأكبر جرعة 15 مل (300 مجم) لسن 11" },
+        ],
+      },
+      {
+        id: "feverLow",
+        label: "حرارة أقل من 39.2° — من 6 شهور لسنتين",
+        mgPerKg: [5, 5],
+        per: "dose",
+        times: [4],
+        everyHours: [6, 8],
+        maxDosesPerDay: 4,
+        maxMgPerKgDay: 30,
+        maxAgeMonths: 23.99,
+        note: "39.2° مئوية = 102.5° فهرنهايت. الحد اليومي 30 مجم/كجم (البريطانية) بدل 40 (FDA).",
+        sources: [
+          { org: "FDA", title: "IBUPROFEN ORAL SUSPENSION, USP (Rx)", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=72b32512-05c7-4113-b0cc-de9c97de2abb", revised: "DailyMed (اتشافت 20-12-2026)", quote: "5 mg/kg if the baseline temperature is less than 102.5ºF", gives: "5 مجم/كجم لو الحرارة أقل من 39.2°" },
+          { org: "FDA", title: "IBUPROFEN ORAL SUSPENSION, USP (Rx)", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=72b32512-05c7-4113-b0cc-de9c97de2abb", revised: "DailyMed (اتشافت 20-12-2026)", quote: "The recommended maximum daily dose is 40 mg/kg.", gives: "FDA: أقصى 40 مجم/كجم/يوم" },
+          { org: "UK SmPC", title: "Boots 3 Months Plus Ibuprofen 100mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/4580/smpc", revised: "emc 28-08-2025", quote: "20 – 30 mg per kg of body weight", gives: "البريطانية: 20–30 مجم/كجم/يوم (أخدنا الحد الأقل: 30)" },
+        ],
+      },
+      {
+        id: "feverHigh",
+        label: "حرارة 39.2° أو أكتر — من 6 شهور لسنتين",
+        mgPerKg: [10, 10],
+        per: "dose",
+        times: [4],
+        everyHours: [6, 8],
+        maxDosesPerDay: 4,
+        maxMgPerKgDay: 30,
+        maxAgeMonths: 23.99,
+        note: "39.2° مئوية = 102.5° فهرنهايت. الحد اليومي 30 مجم/كجم (البريطانية) بدل 40 (FDA)، يعني 3 مرات بالكتير بالجرعة دي.",
+        sources: [
+          { org: "FDA", title: "IBUPROFEN ORAL SUSPENSION, USP (Rx)", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=72b32512-05c7-4113-b0cc-de9c97de2abb", revised: "DailyMed (اتشافت 20-12-2026)", quote: "or 10 mg/kg if the baseline temperature is 102.5ºF or greater", gives: "10 مجم/كجم لو الحرارة 39.2° أو أكتر" },
+          { org: "UK SmPC", title: "Boots 3 Months Plus Ibuprofen 100mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/4580/smpc", revised: "emc 28-08-2025", quote: "20 – 30 mg per kg of body weight", gives: "البريطانية: 20–30 مجم/كجم/يوم (أخدنا الحد الأقل: 30)" },
+        ],
+      },
+      {
+        id: "pain",
+        label: "ألم — من 6 شهور لسنتين",
+        mgPerKg: [10, 10],
+        per: "dose",
+        times: [4],
+        everyHours: [6, 8],
+        maxDosesPerDay: 4,
+        maxMgPerKgDay: 30,
+        maxAgeMonths: 23.99,
+        note: "الحد اليومي 30 مجم/كجم (البريطانية) بدل 40 (FDA)، يعني 3 مرات بالكتير.",
+        sources: [
+          { org: "FDA", title: "IBUPROFEN ORAL SUSPENSION, USP (Rx)", url: "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=72b32512-05c7-4113-b0cc-de9c97de2abb", revised: "DailyMed (اتشافت 20-12-2026)", quote: "the recommended dosage is 10 mg/kg, every 6 to 8 hours", gives: "الألم: 10 مجم/كجم كل 6–8 ساعات" },
+          { org: "UK SmPC", title: "Boots 3 Months Plus Ibuprofen 100mg/5ml Oral Suspension", url: "https://www.medicines.org.uk/emc/product/4580/smpc", revised: "emc 28-08-2025", quote: "20 – 30 mg per kg of body weight", gives: "البريطانية: 20–30 مجم/كجم/يوم (أخدنا الحد الأقل: 30)" },
         ],
       },
     ],
