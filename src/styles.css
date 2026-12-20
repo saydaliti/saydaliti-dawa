@@ -1211,7 +1211,3 @@ button.res:disabled {
   text-decoration: underline;
   cursor: pointer;
 }
-.free-line {
-  margin: 8px 0;
-  font-size: 0.92rem;
-}

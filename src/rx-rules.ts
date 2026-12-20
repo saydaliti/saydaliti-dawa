@@ -167,9 +167,9 @@ export function parseRxText(text: string): RxReply {
   return validateRxReply(JSON.parse(clean));
 }
 
-export type RxRequestCheck = { ok: true; image: string; mime: string; bytes: number; code: string | null; device: string | null } | { ok: false; error: string };
+export type RxRequestCheck = { ok: true; image: string; mime: string; bytes: number; code: string | null } | { ok: false; error: string };
 
-/** The site's request: { image: base64 (no data: prefix), mime, code: the subscription code, device: this device's id }. */
+/** The site's request: { image: base64 (no data: prefix), mime, code: the subscription code }. */
 export function validateRxRequest(body: unknown): RxRequestCheck {
   const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   if (!b) return { ok: false, error: "الطلب مش مقروء." };
@@ -184,32 +184,11 @@ export function validateRxRequest(body: unknown): RxRequestCheck {
   const head = image.slice(0, 16);
   const real = head.startsWith("/9j/") ? "image/jpeg" : head.startsWith("iVBORw0KGgo") ? "image/png" : head.startsWith("UklGR") ? "image/webp" : "";
   if (real !== mime) return { ok: false, error: "الملف مش صورة سليمة." };
-  return { ok: true, image, mime, bytes, code: normalizeSubCode(b.code), device: normalizeDeviceId(b.device) };
-}
-
-// ---------------------------------------------------------------- free readings (Dec 20)
-// Every device gets RX_FREE_READINGS readings without a code, then a subscription. The page makes a random id once
-// and keeps it (localStorage); the server stores only its SHA-256 with a running count that never resets by day.
-// Clearing the browser makes a new id, so a network (day-salted IP hash) also gets at most RX_FREE_PER_NETWORK_DAY
-// free readings a day: clearing the page again and again doesn't give endless free readings.
-export const RX_FREE_READINGS = 3;
-export const RX_FREE_PER_NETWORK_DAY = 6;
-
-/** A random id the page made (crypto.randomUUID), or null. */
-export function normalizeDeviceId(input: unknown): string | null {
-  if (typeof input !== "string") return null;
-  const s = input.trim().toLowerCase();
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) ? s : null;
-}
-
-/** The device id's SHA-256 (hex), as stored in dawa_rx_free.device_hash. */
-export async function deviceHash(id: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`saydaliti-dawa-rx-device|${id}`));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { ok: true, image, mime, bytes, code: normalizeSubCode(b.code) };
 }
 
 // ---------------------------------------------------------------- subscription (Dec 20)
-// After the free readings, reading a prescription is for subscribers only. The developer program (admin_app) issues a code, stores only its
+// Reading a prescription is for subscribers only, from the first reading (Hady, Dec 20: no free readings). The developer program (admin_app) issues a code, stores only its
 // SHA-256 (with this prefix) and an end date; the page sends the code with the photo; rx-read checks it first.
 
 /** «DAWA-XXXX-XXXX-XXXX»: 12 characters from an alphabet without look-alikes (no 0/O, 1/I/L) ≈ 59 bits */
@@ -252,8 +231,6 @@ export function cairoDate(iso: string): string {
 
 export const RX_SUB_TEXT = {
   required: "قراءة الروشتة للمشتركين بس. اكتب كود الاشتراك، أو اطلب اشتراك وهنكلمك.",
-  freeUsed: `خلصت الـ ${RX_FREE_READINGS} قراءات المجانية. اطلب اشتراك عشان تكمّل، أو اكتب كود الاشتراك لو معاك.`,
-  freeNetwork: "اتعملت قراءات مجانية كتير من نفس الشبكة النهارده. اطلب اشتراك عشان تكمّل، أو جرّب بكرة.",
   invalid: "كود الاشتراك ده مش صحيح. راجعه تاني، أو اطلب اشتراك.",
   revoked: "الاشتراك ده اتوقف. كلّمنا عشان نرجّعه.",
   notStarted: "الاشتراك ده لسه مبدأش.",

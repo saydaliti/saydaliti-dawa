@@ -2,7 +2,7 @@
 // only ever shows these fields, as plain text).
 import { RX_URL } from "../config";
 import { validateRxReply, type RxReply } from "../rx-rules";
-import { currentCode, deviceId, setFreeLeft } from "./sub";
+import { currentCode } from "./sub";
 
 export const OFFLINE = "قراءة الروشتة محتاجة نت. باقي الدليل شغال من غير نت عادي.";
 export const NET_FAIL = "مقدرناش نوصل لخدمة القراءة. اتأكد من النت وجرّب تاني.";
@@ -14,14 +14,14 @@ export class RxError extends Error {
   }
 }
 
-export async function readPrescription(image: { base64: string; mime: string }, fetchImpl: typeof fetch = fetch): Promise<RxReply & { used: number | null; limit: number | null; expires: string | null; freeLeft: number | null }> {
+export async function readPrescription(image: { base64: string; mime: string }, fetchImpl: typeof fetch = fetch): Promise<RxReply & { used: number | null; limit: number | null; expires: string | null }> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new RxError(OFFLINE, "OFFLINE");
   let res: Response;
   try {
     res = await fetchImpl(RX_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image: image.base64, mime: image.mime, ...(currentCode() ? { code: currentCode() } : { device: deviceId() }) }),
+      body: JSON.stringify({ image: image.base64, mime: image.mime, code: currentCode() }),
       signal: AbortSignal.timeout(90_000),
       credentials: "omit",
       referrerPolicy: "no-referrer",
@@ -37,7 +37,6 @@ export async function readPrescription(image: { base64: string; mime: string }, 
   } catch {
     /* not JSON */
   }
-  if (typeof data.free_left === "number") setFreeLeft(data.free_left);
   if (!res.ok) {
     const msg = typeof data.error === "string" && data.error.trim() ? data.error.slice(0, 300) : NET_FAIL;
     throw new RxError(msg, typeof data.code === "string" ? data.code : `HTTP_${res.status}`);
@@ -45,5 +44,5 @@ export async function readPrescription(image: { base64: string; mime: string }, 
   const reply = validateRxReply(data);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const expires = typeof data.expires === "string" && !Number.isNaN(Date.parse(data.expires)) ? data.expires : null;
-  return { ...reply, used: num(data.used), limit: num(data.limit), expires, freeLeft: num(data.free_left) };
+  return { ...reply, used: num(data.used), limit: num(data.limit), expires };
 }
