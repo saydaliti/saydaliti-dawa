@@ -10,8 +10,8 @@ import { formLabel, packText } from "./core/pack";
 import type { FromWorker, ToWorker } from "./messages";
 import { readPrescription, RxError } from "./rx/api";
 import { shrinkImage, type ShrunkImage } from "./rx/image";
-import { cairoDate, RX_FREE_READINGS } from "./rx-rules";
-import { currentCode, forgetCode, freeLeft, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
+import { cairoDate } from "./rx-rules";
+import { currentCode, forgetCode, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
 import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
@@ -79,9 +79,6 @@ const state = {
     used: null as number | null,
     limit: null as number | null,
     expires: null as string | null,
-    freeLeft: null as number | null,
-    /** «عندك كود اشتراك؟» opened while free readings are left */
-    showSub: false,
     /** the subscription request form: closed, open, sent */
     ask: "closed" as "closed" | "open" | "sent",
     askMsg: "",
@@ -601,7 +598,6 @@ async function sendPhoto(): Promise<void> {
     state.rx.used = r.used;
     state.rx.limit = r.limit;
     state.rx.expires = r.expires;
-    state.rx.freeLeft = r.freeLeft;
     state.rx.notPrescription = r.notPrescription;
     if (!r.items.length) {
       state.rx.lines = [];
@@ -745,24 +741,10 @@ function subLine(): HTMLElement | null {
   return h("p", { class: "muted small sub-line" }, `مشترك بالكود اللي آخره ${code.slice(-4)}. `, change);
 }
 
-/** who pays for the next reading: a saved code, a free reading, or (none left) the subscription panel */
-const RX_SUB_TEXT_FREE_USED = `خلصت الـ ${RX_FREE_READINGS} قراءات المجانية على الجهاز ده. اطلب اشتراك عشان تكمّل، أو اكتب كود الاشتراك لو معاك.`;
-
+/** who may read: a saved code; without one, the subscription panel takes the read button's place */
 function readGate(go: HTMLElement, again: HTMLElement): Child[] {
   if (currentCode()) return [subLine(), h("div", { class: "row" }, go, again)];
-  const left = freeLeft();
-  // free readings used up on this device: the panel takes the read button's place
-  if (left === 0) return [h("p", { class: "muted" }, RX_SUB_TEXT_FREE_USED), subPanel(), h("div", { class: "row" }, again)];
-  const toggle = h("button", { type: "button", class: "link-btn" }, "عندك كود اشتراك؟");
-  toggle.addEventListener("click", () => {
-    state.rx.showSub = !state.rx.showSub;
-    renderRx();
-  });
-  return [
-    h("p", { class: "free-line" }, left === null ? `أول ${RX_FREE_READINGS} روشتات مجاناً، وبعدها بالاشتراك.` : `فاضل لك ${left} من ${RX_FREE_READINGS} قراءات مجانية، وبعدها بالاشتراك.`, " ", toggle),
-    state.rx.showSub ? subPanel() : null,
-    h("div", { class: "row" }, go, again),
-  ];
+  return [subPanel(), h("div", { class: "row" }, again)];
 }
 
 function renderRx(): void {
@@ -801,9 +783,7 @@ function renderRx(): void {
       parts.push(h("p", { class: "muted" }, r.notPrescription ? "الصورة دي مش باينة إنها روشتة، أو مفيش فيها أدوية مقروءة. صوّرها تاني بإضاءة كويسة ومن غير ميل." : "مقدرناش نطلّع أدوية من الصورة دي. صوّرها تاني بوضوح."));
     }
     for (const line of r.lines) parts.push(rxLine(line));
-    if (r.freeLeft !== null) {
-      parts.push(h("p", { class: "muted small" }, r.freeLeft > 0 ? `فاضل لك ${r.freeLeft} من ${RX_FREE_READINGS} قراءات مجانية.` : `دي كانت آخر قراءة مجانية. الروشتة الجاية بالاشتراك.`));
-    } else if (r.used !== null && r.limit !== null) {
+    if (r.used !== null && r.limit !== null) {
       const end = r.expires ? ` · اشتراكك لحد ${cairoDate(r.expires)}` : "";
       parts.push(h("p", { class: "muted small" }, `قريت ${r.used} من ${r.limit} روشتة النهارده${end}.`));
     }
