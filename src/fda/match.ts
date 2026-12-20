@@ -306,17 +306,24 @@ export function doseConcentration(name: string | null | undefined, ingredient: s
     const c = concentrationOf(name);
     return { mgPerMl: c, component: null, hint: c ? "من اسم الصنف — اتأكد منه" : "للشراب والنقط بس" };
   }
-  if (/amoxicillin/.test(ing) && /clavul/.test(ing)) {
+  // British spellings too («amoxycillin», «sulphamethoxazole»: how the Egyptian list writes them)
+  if (/amox[iy]cill?in/.test(ing) && /clavul/.test(ing)) {
     if (/\bes[\s-]*600\b/.test(n)) return { mgPerMl: 120, component: "amoxicillin", hint: "أموكسيسيلين 600 مجم في 5 مل (ES-600) — اتأكد من العلبة" };
     const m = /(\d+(?:\.\d+)?)\s*mg\s*\/\s*5\s*ml/.exec(n);
     const amox = m ? AMOX_CLAV_TOTAL[String(Number(m[1]))] : undefined;
     if (amox) return { mgPerMl: amox / 5, component: "amoxicillin", hint: `الأموكسيسيلين بس: ${amox} مجم في 5 مل (من ${m![1]}) — اتأكد من العلبة` };
     return { mgPerMl: null, component: "amoxicillin", hint: "تركيبة: اكتب تركيز الأموكسيسيلين بس (مش المجموع)" };
   }
-  if (/sulfamethoxazole/.test(ing) && /trimethoprim/.test(ing)) {
+  if (/sul(?:f|ph)amethoxazole/.test(ing) && /trimethoprim/.test(ing)) {
     const m = /(\d+(?:\.\d+)?)\s*mg\s*\/\s*5\s*ml/.exec(n);
     // co-trimoxazole is always 5 : 1 (200 + 40 = 240 in 5 ml)
     if (m && Number(m[1]) > 0) return { mgPerMl: Math.round((Number(m[1]) / 6 / 5) * 10000) / 10000, component: "trimethoprim", hint: `التريميثوبريم بس: ${Math.round((Number(m[1]) / 6) * 10) / 10} مجم في 5 مل — اتأكد من العلبة` };
+    // «septrin paediatric 200/40 susp»: the two amounts (5 : 1) of a 5 ml spoon, the second is trimethoprim
+    const pair = /\b(\d{2,4})\s*\/\s*(\d{1,3})\b(?!\s*(?:ml|mg\/?\s*\d|\.))/.exec(n);
+    if (pair && /susp|syrup|liquid|ml/.test(n) && Math.abs(Number(pair[1]) / Number(pair[2]) - 5) < 0.01) {
+      const tmp = Number(pair[2]);
+      return { mgPerMl: Math.round((tmp / 5) * 10000) / 10000, component: "trimethoprim", hint: `التريميثوبريم بس: ${tmp} مجم في 5 مل (من ${pair[1]}/${pair[2]}) — اتأكد من العلبة` };
+    }
     return { mgPerMl: null, component: "trimethoprim", hint: "تركيبة: اكتب تركيز التريميثوبريم بس (مثلاً 40 مجم في 5 مل = 8)" };
   }
   return { mgPerMl: null, component: "?", hint: "تركيبة: اكتب تركيز المادة اللي الجرعة بتتحسب عليها" };
