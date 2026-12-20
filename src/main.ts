@@ -10,7 +10,8 @@ import { formLabel, packText } from "./core/pack";
 import type { FromWorker, ToWorker } from "./messages";
 import { readPrescription, RxError } from "./rx/api";
 import { shrinkImage, type ShrunkImage } from "./rx/image";
-import { RX_MAX_PER_NETWORK } from "./rx-rules";
+import { cairoDate, RX_FREE_READINGS } from "./rx-rules";
+import { currentCode, forgetCode, freeLeft, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
 import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
@@ -77,6 +78,13 @@ const state = {
     code: "",
     used: null as number | null,
     limit: null as number | null,
+    expires: null as string | null,
+    freeLeft: null as number | null,
+    /** «عندك كود اشتراك؟» opened while free readings are left */
+    showSub: false,
+    /** the subscription request form: closed, open, sent */
+    ask: "closed" as "closed" | "open" | "sent",
+    askMsg: "",
   },
 };
 let lastRxSeq = 0;
@@ -592,6 +600,8 @@ async function sendPhoto(): Promise<void> {
     const r = await readPrescription(img);
     state.rx.used = r.used;
     state.rx.limit = r.limit;
+    state.rx.expires = r.expires;
+    state.rx.freeLeft = r.freeLeft;
     state.rx.notPrescription = r.notPrescription;
     if (!r.items.length) {
       state.rx.lines = [];
@@ -602,7 +612,10 @@ async function sendPhoto(): Promise<void> {
     if (state.ready) matchRx(r.items);
     else pendingRx = r.items;
   } catch (e) {
-    Object.assign(state.rx, { phase: "error", error: (e as Error).message || "حصلت مشكلة. جرّب تاني.", code: e instanceof RxError ? e.code : "" });
+    const code = e instanceof RxError ? e.code : "";
+    // a code the server says is wrong, stopped or finished: forget it, so the page asks for a new one
+    if (SUB_DEAD.includes(code)) forgetCode();
+    Object.assign(state.rx, { phase: "error", error: (e as Error).message || "حصلت مشكلة. جرّب تاني.", code });
     renderRx();
   }
 }
@@ -650,6 +663,108 @@ function rxLine(line: RxLine): HTMLElement {
   );
 }
 
+// ---- the subscription: a code typed once, or a short request (the developer issues the code)
+function subPanel(): HTMLElement {
+  const r = state.rx;
+  const codeIn = h("input", { id: "rx-code", type: "text", inputmode: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", dir: "ltr", placeholder: "DAWA-XXXX-XXXX-XXXX", maxlength: "40" });
+  const codeMsg = h("p", { class: "error small", role: "alert" });
+  const save = h("button", { type: "submit", class: "btn primary" }, "تفعيل");
+  const codeForm = h(
+    "form",
+    { class: "sub-code" },
+    h("label", { class: "calc-f", for: "rx-code" }, h("span", {}, "كود الاشتراك"), codeIn),
+    save,
+    codeMsg
+  );
+  codeForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!saveCode(codeIn.value)) {
+      codeMsg.textContent = "الكود شكله كده: DAWA-XXXX-XXXX-XXXX. راجعه تاني.";
+      return;
+    }
+    // the server checks it with the next photo
+    if (r.phase === "error") Object.assign(r, { phase: r.image ? "preview" : "idle", error: "", code: "" });
+    renderRx();
+  });
+
+  const parts: Child[] = [h("h2", { class: "sub-title", id: "sub-title" }, "قراءة الروشتة للمشتركين"), codeForm];
+  if (r.ask === "sent") {
+    parts.push(h("p", { class: "sub-ok", role: "status" }, r.askMsg));
+  } else if (r.ask === "closed") {
+    const open = h("button", { type: "button", class: "btn" }, "مش مشترك؟ اطلب اشتراك");
+    open.addEventListener("click", () => {
+      r.ask = "open";
+      renderRx();
+      (document.getElementById("rx-ph") as HTMLInputElement | null)?.focus();
+    });
+    parts.push(open);
+  } else {
+    const f = (id: string, label: string, attrs: Record<string, string>) => {
+      const input = h("input", { id, ...attrs });
+      return { input, wrap: h("label", { class: "calc-f", for: id }, h("span", {}, label), input) };
+    };
+    const ph = f("rx-ph", "اسم الصيدلية", { type: "text", autocomplete: "organization", maxlength: "80", required: "" });
+    const who = f("rx-who", "اسمك", { type: "text", autocomplete: "name", maxlength: "60" });
+    const tel = f("rx-tel", "رقم الموبايل", { type: "tel", inputmode: "tel", autocomplete: "tel", dir: "ltr", placeholder: "01XXXXXXXXX", maxlength: "20", required: "" });
+    // a hidden field people never fill (bots do)
+    const trap = h("input", { type: "text", name: "website", tabindex: "-1", autocomplete: "off", class: "sr", "aria-hidden": "true" });
+    const msg = h("p", { class: "error small", role: "alert" });
+    const send = h("button", { type: "submit", class: "btn primary" }, "ابعت الطلب");
+    const form = h("form", { class: "sub-ask" }, h("p", { class: "muted small" }, "ابعت بياناتك وهنكلّمك على الموبايل عشان نفعّل لك الاشتراك."), h("div", { class: "calc-grid" }, ph.wrap, who.wrap, tel.wrap), trap, send, msg);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      send.setAttribute("disabled", "");
+      msg.textContent = "";
+      void requestSubscription({ pharmacyName: ph.input.value, contactName: who.input.value, phone: tel.input.value, website: trap.value }).then((res) => {
+        if (res.ok) {
+          r.ask = "sent";
+          r.askMsg = res.again ? "طلبك وصلنا قبل كده، وهنكلّمك قريب." : "وصل طلبك. هنكلّمك على رقمك ونبعت لك كود الاشتراك.";
+          renderRx();
+          return;
+        }
+        send.removeAttribute("disabled");
+        msg.textContent = res.error;
+        if (res.field === "phone") tel.input.focus();
+        else if (res.field === "pharmacyName") ph.input.focus();
+      });
+    });
+    parts.push(form);
+  }
+  return h("section", { class: "sub-panel card", "aria-labelledby": "sub-title" }, ...parts);
+}
+
+/** «مشترك» line with the code's last 4 characters and a way to change it */
+function subLine(): HTMLElement | null {
+  const code = currentCode();
+  if (!code) return null;
+  const change = h("button", { type: "button", class: "link-btn" }, "غيّر الكود");
+  change.addEventListener("click", () => {
+    forgetCode();
+    renderRx();
+  });
+  return h("p", { class: "muted small sub-line" }, `مشترك بالكود اللي آخره ${code.slice(-4)}. `, change);
+}
+
+/** who pays for the next reading: a saved code, a free reading, or (none left) the subscription panel */
+const RX_SUB_TEXT_FREE_USED = `خلصت الـ ${RX_FREE_READINGS} قراءات المجانية على الجهاز ده. اطلب اشتراك عشان تكمّل، أو اكتب كود الاشتراك لو معاك.`;
+
+function readGate(go: HTMLElement, again: HTMLElement): Child[] {
+  if (currentCode()) return [subLine(), h("div", { class: "row" }, go, again)];
+  const left = freeLeft();
+  // free readings used up on this device: the panel takes the read button's place
+  if (left === 0) return [h("p", { class: "muted" }, RX_SUB_TEXT_FREE_USED), subPanel(), h("div", { class: "row" }, again)];
+  const toggle = h("button", { type: "button", class: "link-btn" }, "عندك كود اشتراك؟");
+  toggle.addEventListener("click", () => {
+    state.rx.showSub = !state.rx.showSub;
+    renderRx();
+  });
+  return [
+    h("p", { class: "free-line" }, left === null ? `أول ${RX_FREE_READINGS} روشتات مجاناً، وبعدها بالاشتراك.` : `فاضل لك ${left} من ${RX_FREE_READINGS} قراءات مجانية، وبعدها بالاشتراك.`, " ", toggle),
+    state.rx.showSub ? subPanel() : null,
+    h("div", { class: "row" }, go, again),
+  ];
+}
+
 function renderRx(): void {
   const r = state.rx;
   const again = h("button", { type: "button", class: "btn" }, svgIcon("camera", 18), "روشتة تانية");
@@ -665,10 +780,9 @@ function renderRx(): void {
         "ul",
         { class: "rx-notes" },
         h("li", {}, "الصورة هتتبعت لخدمة Google Gemini عشان تتقري. إحنا مش بنحفظها ولا بنحفظ النتيجة."),
-        h("li", {}, "غطّي اسم المريض قبل التصوير لو ينفع."),
-        h("li", {}, `مجاناً لحد ${RX_MAX_PER_NETWORK} روشتة في اليوم.`)
+        h("li", {}, "غطّي اسم المريض قبل التصوير لو ينفع.")
       ),
-      h("div", { class: "row" }, go, again)
+      ...readGate(go, again)
     );
   } else if (r.phase === "reading") {
     parts.push(h("p", { class: "rx-wait" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيقرا الروشتة… ممكن ياخد لحد دقيقة ونص."), rxPhoto(true));
@@ -677,8 +791,8 @@ function renderRx(): void {
     retry.addEventListener("click", () => void sendPhoto());
     parts.push(
       h("p", { class: "error" }, r.error),
-      r.code === "LIMIT" ? h("a", { class: "btn primary", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "جرّب برنامج صيدليتي") : null,
-      h("div", { class: "row" }, r.image && r.code !== "LIMIT" && r.code !== "BUSY" ? retry : null, again),
+      SUB_PANEL.includes(r.code) ? subPanel() : null,
+      h("div", { class: "row" }, r.image && !["LIMIT", "BUSY", "SUB_TOO_MANY", ...SUB_PANEL].includes(r.code) ? retry : null, again),
       rxPhoto(false)
     );
   } else if (r.phase === "done") {
@@ -687,7 +801,12 @@ function renderRx(): void {
       parts.push(h("p", { class: "muted" }, r.notPrescription ? "الصورة دي مش باينة إنها روشتة، أو مفيش فيها أدوية مقروءة. صوّرها تاني بإضاءة كويسة ومن غير ميل." : "مقدرناش نطلّع أدوية من الصورة دي. صوّرها تاني بوضوح."));
     }
     for (const line of r.lines) parts.push(rxLine(line));
-    if (r.used !== null && r.limit !== null) parts.push(h("p", { class: "muted small" }, `استخدمت ${r.used} من ${r.limit} قراءة مجانية النهارده.`));
+    if (r.freeLeft !== null) {
+      parts.push(h("p", { class: "muted small" }, r.freeLeft > 0 ? `فاضل لك ${r.freeLeft} من ${RX_FREE_READINGS} قراءات مجانية.` : `دي كانت آخر قراءة مجانية. الروشتة الجاية بالاشتراك.`));
+    } else if (r.used !== null && r.limit !== null) {
+      const end = r.expires ? ` · اشتراكك لحد ${cairoDate(r.expires)}` : "";
+      parts.push(h("p", { class: "muted small" }, `قريت ${r.used} من ${r.limit} روشتة النهارده${end}.`));
+    }
     parts.push(h("div", { class: "row" }, again), rxPhoto(false));
   }
   rxBox.replaceChildren(...parts.filter((x): x is Node => Boolean(x) && typeof x !== "string"));
