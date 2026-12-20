@@ -671,7 +671,7 @@ function renderRx(): void {
       h("div", { class: "row" }, go, again)
     );
   } else if (r.phase === "reading") {
-    parts.push(h("p", { class: "rx-wait" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيقرا الروشتة… ممكن ياخد لحد 30 ثانية."), rxPhoto(true));
+    parts.push(h("p", { class: "rx-wait" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيقرا الروشتة… ممكن ياخد لحد دقيقة."), rxPhoto(true));
   } else if (r.phase === "error") {
     const retry = h("button", { type: "button", class: "btn primary" }, "جرّب تاني");
     retry.addEventListener("click", () => void sendPhoto());
