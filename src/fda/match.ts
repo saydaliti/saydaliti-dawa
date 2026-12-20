@@ -393,11 +393,23 @@ export function doseCalc(i: DoseInput): DoseOutput {
 
 /** Forms counted in units (a tablet, a capsule …): the dose becomes «1 قرص» instead of ml. */
 export const SOLID_FORMS: Readonly<Record<string, { one: string; halves: boolean }>> = {
+  // halves only where the name says the tablet is scored: see canHalve (Hady, Dec 20)
   tab: { one: "قرص", halves: true },
   cap: { one: "كبسولة", halves: false },
   sachet: { one: "كيس", halves: false },
   supp: { one: "لبوس", halves: false },
 };
+
+/**
+ * May this tablet be split in half? Only when its name says it is scored (a break line), and never a
+ * modified-release, enteric-coated, orodispersible or effervescent one. The catalog has no other data on
+ * scoring, so a name that doesn't say «scored» gets no half (Hady, Dec 20: «ظبط نص القرص»).
+ */
+export function canHalve(name: string | null | undefined): boolean {
+  const n = ` ${String(name ?? "").toLowerCase()} `;
+  if (!/scored|\bscore\b|مقسم|خط تقسيم|خط للتقسيم/.test(n)) return false;
+  return !/(?:^|[\s.(])(?:s\.?\s?r|e\.?\s?r|x\.?\s?r|x\.?\s?l|m\.?\s?r|c\.?\s?r|e\.?\s?c|l\.?\s?a|odt)(?=[\s.)]|$)|retard|prolong|extended|modified|sustained|controlled|delayed|enteric|gastro|durule|orodispers|disintegrat|efferves|chew|ممتد|مغلف معوي|فوار|استحلاب/.test(n);
+}
 
 // amoxicillin/clavulanate tablets are named by the total: 1 gm = 875 + 125, 625 = 500 + 125, 375 = 250 + 125;
 // chewables 457 = 400 + 57, 228.5 = 200 + 28.5

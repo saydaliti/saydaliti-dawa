@@ -2,7 +2,7 @@
 // Pick the use → type the weight or the age (or both) → «5 مل كل 8 ساعات (= 200 مجم)». DOM nodes + textContent only.
 import type { Drug } from "../core/catalog";
 import type { Resolved } from "../fda/match";
-import { doseConcentration, SOLID_FORMS, unitStrength } from "../fda/match";
+import { canHalve, doseConcentration, SOLID_FORMS, unitStrength } from "../fda/match";
 import { parsePack } from "../core/pack";
 import { autoDose, optionFitsAge, rangeText, unitsFor, unitsText, type AutoResult } from "./auto";
 import { MAX_AGE_MONTHS } from "./growth";
@@ -99,6 +99,8 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
   const solid = pack ? SOLID_FORMS[pack.form] : undefined;
   const us = solid ? unitStrength(pack?.strength, d.ingredient) : { mg: null, hint: "" };
   const unitMg = us.mg;
+  // ½ قرص only for a tablet whose name says it is scored (never a coated-release or unknown one)
+  const halves = !!solid?.halves && canHalve(`${d.nameEn ?? ""} ${d.nameAr ?? ""}`);
   const liquid = !solid && pack?.form !== "vial" && pack?.form !== "amp" && pack?.form !== "inf";
 
   const opt = h("select", { id: `${uid}-o` }, ...rule.options.map((o) => h("option", { value: o.id }, o.label))) as HTMLSelectElement;
@@ -160,15 +162,25 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
     const t = resultLines(res, o);
     const c = liquid ? num(concIn) : null;
     // a tablet / capsule: how many of this strength
-    const units = solid && unitMg ? unitsFor(res.mgPerDose, unitMg, solid.halves, o.maxMgPerDose) : null;
+    const units = solid && unitMg ? unitsFor(res.mgPerDose, unitMg, halves, o.maxMgPerDose) : null;
+    // a half would have fit, but this tablet isn't known to be scored
+    const halfOnly = solid && unitMg && !units && solid.halves && !halves ? unitsFor(res.mgPerDose, unitMg, true, o.maxMgPerDose) : null;
     const every = t.main.slice(rangeText(res.mgPerDose, "مجم").length).trim();
     out.replaceChildren(
       // a strength this drug isn't sold in («epirizine 5mg/ml syrup»): «check the box» says it right; «ده نقط»
       // on a syrup would not
       isUnusualConcentration(c, rule) ? concWarning(c, rule) : dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
       h("p", { class: "auto-main" }, units && solid ? `${unitsText(units.units, solid.one)} ${every}` : t.main),
-      units ? h("p", { class: "small" }, `= ${String(units.mg)} مجم للجرعة${units.units % 1 ? " (نص القرص: لو القرص بيتقسم)" : ""}.`) : "",
-      solid && unitMg && !units ? h("p", { class: "fda-warn" }, `مفيش عدد ${solid.one === "قرص" ? "أقراص" : "وحدات"} من تركيز ${String(unitMg)} مجم بيطلع بالجرعة دي. اختار تركيز تاني أو الشراب.`) : "",
+      units ? h("p", { class: "small" }, `= ${String(units.mg)} مجم للجرعة${units.units % 1 ? " (القرص ده فيه خط تقسيم)" : ""}.`) : "",
+      solid && unitMg && !units
+        ? h(
+            "p",
+            { class: "fda-warn" },
+            halfOnly
+              ? `الجرعة دي محتاجة نص قرص، والقرص ده مش مكتوب إنه فيه خط تقسيم، فمش بنقترح تقسيمه. اختار تركيز تاني أو الشراب.`
+              : `مفيش عدد ${solid.one === "قرص" ? "أقراص" : "وحدات"} من تركيز ${String(unitMg)} مجم بيطلع بالجرعة دي. اختار تركيز تاني أو الشراب.`
+          )
+        : "",
       h("p", { class: "auto-mg" }, t.mg),
       res.estimated && res.usedWeight && res.bandBy !== "ageLower" ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",
       res.capped ? h("p", { class: "fda-warn" }, "الجرعة اتقصّت عند الحد الأقصى اللي في المصادر.") : "",
