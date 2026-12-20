@@ -1,0 +1,129 @@
+// دليل الدواء — الجرعة التلقائية: a reviewed rule (rules.ts) × the child's weight (or the estimated weight of the age,
+// growth.ts) × the product's concentration → mg and ml per dose. Pure: no DOM. It never invents a dose: no rule, no
+// result. Ranges stay ranges («5 لـ 7.5 مل»): the pharmacist chooses inside what the label says.
+import { weightForAge } from "./growth";
+import type { DoseOption, DoseRule } from "./rules";
+
+export const MIN_WEIGHT_KG = 0.5;
+export const MAX_WEIGHT_KG = 150;
+
+export interface AutoInput {
+  rule: DoseRule;
+  option: DoseOption;
+  /** the real weight; null = not known */
+  weightKg: number | null;
+  /** age in completed months; null = not given */
+  ageMonths: number | null;
+  /** mg of the dosed ingredient in 1 ml of this product; null = not a liquid / not known (mg only) */
+  mgPerMl: number | null;
+  /** doses a day (one of option.times; the first when not given) */
+  times?: number;
+}
+
+export type AutoResult =
+  | {
+      ok: true;
+      weightKg: number;
+      /** the weight came from the age (not measured) */
+      estimated: boolean;
+      times: number;
+      everyHours: number;
+      mgPerDose: [number, number];
+      mgPerDay: [number, number];
+      /** exact ml per dose (1 decimal); null without a concentration */
+      mlPerDose: [number, number] | null;
+      /** the same rounded to what a syringe / spoon measures (0.5 ml) */
+      mlMeasured: [number, number] | null;
+      /** the label's ceiling cut the dose */
+      capped: boolean;
+      firstDay: { mg: number; ml: number | null } | null;
+    }
+  | { ok: false; reason: "input" | "weight" | "age" | "old" | "adult" | "times"; message: string };
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const half = (v: number) => Math.max(0.5, Math.round(v * 2) / 2);
+
+function ageText(months: number): string {
+  if (months < 24) return `${months} شهر`;
+  return `${Math.round((months / 12) * 10) / 10} سنة`;
+}
+
+export function autoDose(i: AutoInput): AutoResult {
+  const { rule, option } = i;
+  if (!rule || !option || !Array.isArray(option.mgPerKg) || !(option.mgPerKg[0] > 0) || !(option.mgPerKg[1] >= option.mgPerKg[0])) {
+    return { ok: false, reason: "input", message: "القاعدة دي ناقصة. استخدم الحساب اليدوي." };
+  }
+  // null / undefined = not given; anything else that isn't a number (NaN, text) is a mistake, not «not given»: an
+  // unreadable weight must never turn silently into the estimated weight of the age
+  const age = i.ageMonths === null || i.ageMonths === undefined ? null : Number(i.ageMonths);
+  if (age !== null && !Number.isFinite(age)) return { ok: false, reason: "input", message: "اكتب السن من 0 لـ 18 سنة." };
+  if (age !== null && !(age >= 0 && age <= 216)) return { ok: false, reason: "input", message: "اكتب السن من 0 لـ 18 سنة." };
+  let weight = i.weightKg === null || i.weightKg === undefined ? null : Number(i.weightKg);
+  if (weight !== null && !Number.isFinite(weight)) return { ok: false, reason: "weight", message: `اكتب وزن بين ${MIN_WEIGHT_KG} و ${MAX_WEIGHT_KG} كجم.` };
+  let estimated = false;
+  if (weight === null) {
+    if (age === null) return { ok: false, reason: "input", message: "اكتب الوزن أو السن." };
+    weight = weightForAge(age);
+    estimated = true;
+    if (weight === null) return { ok: false, reason: "input", message: "اكتب السن من 0 لـ 18 سنة." };
+  }
+  if (!(weight >= MIN_WEIGHT_KG && weight <= MAX_WEIGHT_KG)) return { ok: false, reason: "weight", message: `اكتب وزن بين ${MIN_WEIGHT_KG} و ${MAX_WEIGHT_KG} كجم.` };
+  const minAge = Math.max(rule.minAgeMonths ?? 0, option.minAgeMonths ?? 0);
+  if (age !== null && age < minAge) {
+    return { ok: false, reason: "age", message: `النشرة بتدي الجرعة دي من سن ${ageText(minAge)}. السن ده أصغر — ارجع للطبيب.` };
+  }
+  if (age !== null && rule.maxAgeMonths !== undefined && age > rule.maxAgeMonths) {
+    return { ok: false, reason: "old", message: `جدول النشرة للأطفال لحد ${ageText(rule.maxAgeMonths)}. السن ده أكبر — راجع جرعة الكبار في النشرة.` };
+  }
+  if (age !== null && option.maxAgeMonths !== undefined && age > option.maxAgeMonths) {
+    return { ok: false, reason: "old", message: "الجرعة دي للأصغر من السن ده. اختار الاستخدام المناسب للسن." };
+  }
+  if (rule.adultKg !== null && weight >= rule.adultKg) {
+    return { ok: false, reason: "adult", message: `النشرة بتقول: من ${rule.adultKg} كجم يأخد جرعة الكبار. شوف النشرة.` };
+  }
+  const times = i.times ?? option.times[0];
+  if (!option.times.includes(times)) return { ok: false, reason: "times", message: "عدد المرات ده مش من اللي في النشرة." };
+
+  const perDayLo = option.per === "day" ? weight * option.mgPerKg[0] : weight * option.mgPerKg[0] * times;
+  const perDayHi = option.per === "day" ? weight * option.mgPerKg[1] : weight * option.mgPerKg[1] * times;
+  let lo = perDayLo / times;
+  let hi = perDayHi / times;
+  let capped = false;
+  if (option.maxMgPerDose !== undefined) {
+    if (hi > option.maxMgPerDose) capped = true;
+    lo = Math.min(lo, option.maxMgPerDose);
+    hi = Math.min(hi, option.maxMgPerDose);
+  }
+  if (option.maxMgPerDay !== undefined) {
+    const capDose = option.maxMgPerDay / times;
+    if (hi > capDose + 1e-9) capped = true;
+    lo = Math.min(lo, capDose);
+    hi = Math.min(hi, capDose);
+  }
+  const conc = i.mgPerMl !== null && i.mgPerMl !== undefined && i.mgPerMl > 0 && i.mgPerMl <= 10000 ? i.mgPerMl : null;
+  const ml = (mg: number) => (conc ? r1(mg / conc) : null);
+  let firstMg = option.firstDayMgPerKg ? weight * option.firstDayMgPerKg : null;
+  if (firstMg !== null && option.maxFirstDayMg !== undefined && firstMg > option.maxFirstDayMg) {
+    firstMg = option.maxFirstDayMg;
+    capped = true;
+  }
+  return {
+    ok: true,
+    weightKg: r1(weight),
+    estimated,
+    times,
+    everyHours: Math.round(24 / times),
+    mgPerDose: [r1(lo), r1(hi)],
+    mgPerDay: [r1(lo * times), r1(hi * times)],
+    mlPerDose: conc ? [ml(lo) as number, ml(hi) as number] : null,
+    mlMeasured: conc ? [half(lo / conc), half(hi / conc)] : null,
+    capped,
+    firstDay: firstMg !== null ? { mg: r1(firstMg), ml: ml(firstMg) } : null,
+  };
+}
+
+/** «5 مل» / «5 لـ 7.5 مل» */
+export function rangeText(v: [number, number], unit: string): string {
+  const f = (x: number) => String(Math.round(x * 10) / 10);
+  return v[0] === v[1] ? `${f(v[0])} ${unit}` : `${f(v[0])} لـ ${f(v[1])} ${unit}`;
+}

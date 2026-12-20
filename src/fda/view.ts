@@ -3,10 +3,12 @@
 import type { Drug } from "../core/catalog";
 import { fdaIndex, fdaLabel, fdaLabels, FdaError } from "./load";
 import { productRoute } from "./names";
+import { leafletSummary, otcUnitNote } from "./summary";
+import { autoCalculator } from "../dose/view";
 import {
   checkInteractions,
-  concentrationOf,
   DAILYMED,
+  doseConcentration,
   doseCalc,
   doseCheck,
   DOSE_SECTIONS,
@@ -57,6 +59,30 @@ function labelHead(title: string, l: LabelFile): HTMLElement {
   return h("div", { class: "fda-head" }, h("h3", { dir: "ltr" }, title), h("p", { class: "muted small" }, h("bdi", { dir: "auto" }, meta), " ", sourceLink(l)));
 }
 
+// rules not yet reviewed by the pharmacist show only on a local preview (for the review), never on the site
+const SHOW_DRAFTS = typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+// the full label: the dosing sections first, then pregnancy and breastfeeding
+const FULL_SECTIONS: readonly SectionKey[] = [...DOSE_SECTIONS, "pr", "l", "l2", "pb"];
+
+/** «النشرة المختصرة»: the label's own sentences under Arabic headings; the ceiling stands out. */
+function summaryView(l: LabelFile): HTMLElement {
+  const blocks = leafletSummary(l);
+  if (!blocks.length) return h("p", { class: "muted small" }, "مفيش ملخص للنشرة دي. افتح النشرة كاملة.");
+  return h(
+    "div",
+    { class: "fda-sum" },
+    ...blocks.map((b) =>
+      h(
+        "div",
+        { class: `sum-b sum-${b.key}` },
+        h("h4", {}, b.title),
+        h("ul", { dir: "ltr", lang: "en" }, ...b.sentences.map((x) => h("li", {}, x)))
+      )
+    )
+  );
+}
+
 function labelText(raw: string): HTMLElement {
   return h("div", { class: "fda-text", dir: "ltr", lang: "en" }, readableText(raw));
 }
@@ -66,11 +92,15 @@ function labelText(raw: string): HTMLElement {
 export function dosePanel(d: Drug, isCurrent: () => boolean): HTMLElement {
   const panel = h("div", { class: "panel fda" });
   const body = h("div", {}, h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح النشرة…"));
-  panel.append(h("p", { class: "fda-note", role: "note" }, FDA_NOTE), body, calculator(d));
+  const autoSlot = h("div", { class: "auto-slot" });
+  // the manual calculator stays for what the table doesn't cover, folded under the automatic one
+  const manual = h("details", { class: "manual-calc" }, h("summary", {}, "تعديل الجرعة يدوياً"), calculator(d));
+  panel.append(h("p", { class: "fda-note", role: "note" }, FDA_NOTE), autoSlot, manual, body);
   void (async () => {
     try {
       const index = await fdaIndex();
       const r = resolveProduct(d.ingredient, index);
+      if (isCurrent()) autoSlot.replaceChildren(autoCalculator(d, r, SHOW_DRAFTS));
       const keys = r.combo ? [r.combo] : r.parts.map((p) => p.key).filter((k): k is string => Boolean(k));
       // the label for this product's way of taking it (a syrup ≠ an injection of the same ingredient)
       const route = productRoute(d.pack?.form, d.nameEn || d.nameAr);
@@ -91,13 +121,22 @@ export function dosePanel(d: Drug, isCurrent: () => boolean): HTMLElement {
           const l = labels.get(k);
           if (!l) continue;
           if (f.other) blocks.push(h("p", { class: "fda-warn" }, `مفيش نشرة FDA لـ «${ROUTE_AR[route]}» للمادة دي، فده نشرة «${ROUTE_AR[f.other as keyof typeof ROUTE_AR] ?? f.other}». الجرعة ممكن تختلف.`));
-          const sections = DOSE_SECTIONS.filter((s) => l.sec[s]);
+          const sections = FULL_SECTIONS.filter((s) => l.sec[s]);
+          const otc = otcUnitNote(l);
           blocks.push(
             h(
               "section",
               { class: "fda-label" },
               labelHead(k.replace(/\+/g, " + "), l),
-              ...sections.map((s, i) => h("details", { class: `fda-sec${s === "b" || s === "c" ? " strong" : ""}`, open: i === 0 }, h("summary", {}, SECTION_TITLES[s]), labelText(l.sec[s] ?? "")))
+              otc ? h("p", { class: "fda-warn small" }, otc) : "",
+              summaryView(l),
+              h(
+                "details",
+                { class: "fda-full" },
+                h("summary", {}, "النشرة كاملة (بالإنجليزي)"),
+                ...sections.map((s) => h("details", { class: `fda-sec${s === "b" || s === "c" ? " strong" : ""}` }, h("summary", {}, SECTION_TITLES[s]), labelText(l.sec[s] ?? ""))),
+                h("p", { class: "small" }, sourceLink(l))
+              )
             )
           );
           // US labels give children's weights in pounds
@@ -127,13 +166,15 @@ function numField(id: string, label: string, opts: { value?: string; hint?: stri
 }
 
 function calculator(d: Drug): HTMLElement {
-  const conc = concentrationOf(d.nameEn) ?? concentrationOf(d.nameAr);
+  // a combination: the dosed ingredient only (M1: «457mg/5ml» is 80 mg/ml of amoxicillin, not 91.4)
+  const dc = doseConcentration(`${d.nameEn ?? ""} ${d.nameAr ?? ""}`, d.ingredient);
+  const conc = dc.mgPerMl;
   const uid = `c${d.id.replace(/[^a-z0-9]/gi, "")}`;
   const w = numField(`${uid}-w`, "الوزن (كجم)");
   const dose = numField(`${uid}-d`, "الجرعة (مجم لكل كجم)", { hint: "من النشرة" });
   const per = h("select", { id: `${uid}-p` }, h("option", { value: "dose" }, "للجرعة الواحدة"), h("option", { value: "day" }, "في اليوم كله")) as HTMLSelectElement;
   const times = numField(`${uid}-t`, "كام مرة في اليوم", { value: "3", step: "1" });
-  const c = numField(`${uid}-c`, "التركيز (مجم في 1 مل)", { value: conc ? String(conc) : "", hint: conc ? "من اسم الصنف — اتأكد منه" : "للشراب والنقط بس" });
+  const c = numField(`${uid}-c`, "التركيز (مجم في 1 مل)", { value: conc ? String(conc) : "", hint: dc.hint });
   const max = numField(`${uid}-m`, "أقصى جرعة واحدة (مجم)", { hint: "اختياري، من النشرة" });
   const out = h("div", { class: "calc-out", role: "status", "aria-live": "polite" });
   const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -169,7 +210,7 @@ function calculator(d: Drug): HTMLElement {
   return h(
     "section",
     { class: "calc", "aria-labelledby": `${uid}-h` },
-    h("h3", { id: `${uid}-h` }, "احسب الجرعة بالوزن"),
+    h("h3", { id: `${uid}-h` }, "حساب يدوي بالوزن"),
     h("p", { class: "muted small" }, "الحاسبة بتضرب بس: الوزن × الجرعة اللي بتكتبها من النشرة. مش بتختار جرعة لوحدها."),
     h("div", { class: "calc-grid" }, w.wrap, dose.wrap, h("label", { class: "calc-f", for: `${uid}-p` }, h("span", {}, "الجرعة دي"), per), times.wrap, c.wrap, max.wrap),
     out

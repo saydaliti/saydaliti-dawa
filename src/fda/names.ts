@@ -211,5 +211,21 @@ export function productRoute(formGroup: string | null | undefined, name: string 
 /** Does a by-mouth label dose in ml (a liquid)? */
 export function dosesInMl(text: string | undefined, brand = ""): boolean {
   const t = text ?? "";
-  return /\b\d+(?:\.\d+)?\s*(?:mL|ml)\b/.test(t) && /suspension|solution|syrup|elixir|liquid|drops|oral syringe|dosing cup/i.test(`${t} ${brand}`);
+  // «30 mL/min» (kidney function) and «mL/hr» (infusions) are not a dose in ml: a tablet label said so and won the
+  // children's-liquid place (amoxicillin/clavulanate, cefuroxime)
+  return /\b\d+(?:\.\d+)?\s*(?:mL|ml)\b(?!\s*\/\s*(?:min|h|hr|hour|kg|m2|1\.73))/.test(t) && /suspension|solution|syrup|elixir|liquid|drops|oral syringe|dosing cup/i.test(`${t} ${brand}`);
+}
+
+/** How much a label looks like the children's liquid's own label (its title words, a dose per kg): ranks the
+ *  candidates for the «oral-liquid» place above any tablet label that also mentions the suspension. */
+export function liquidLabelScore(text: string | undefined, brand = ""): number {
+  const t = text ?? "";
+  const head = `${brand} ${t.slice(0, 600)}`;
+  // a tablet label that only points to the suspension's own leaflet («see the prescribing information for
+  // azithromycin for oral suspension») is not the suspension's label
+  const pointsAway = /see the (?:full )?prescribing information for[^.]{0,80}(?:oral suspension|syrup|oral solution)/i.test(t);
+  const liquid = !pointsAway && /for oral suspension|oral suspension|powder for suspension|oral solution|syrup|drops/i.test(head);
+  // children's doses by weight: «mg/kg» more than once (one «15 mg/kg» of a co-drug is not a children's table)
+  const perKg = (t.match(/mg\s*\/\s*kg/gi) ?? []).length >= 2;
+  return (liquid ? 3 : 0) + (perKg ? 3 : 0) - (pointsAway ? 4 : 0);
 }

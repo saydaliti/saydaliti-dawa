@@ -3,6 +3,7 @@
 // phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
 import "./styles.css";
 import type { Attribution, Drug, RxLine, SearchField, SimilarGroup } from "./core/catalog";
+import { plusBreaks, svgIcon } from "./icons";
 import { versionDate } from "./core/data";
 import { changeText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
 import { formLabel, packText } from "./core/pack";
@@ -17,12 +18,12 @@ export const SITE_URL = "https://saydaliti.site/";
 const DATA_URL = new URL("./data/drugs.json.gz", document.baseURI).href;
 const PAGE = 60;
 // «فلاتر البحث»: where the words are looked for (the worker does the search; only the labels live here)
-const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string }> = [
-  { field: "all", label: "الكل", hint: "اسم الدواء، المادة الفعالة، الشركة…" },
-  { field: "name", label: "الاسم التجاري", hint: "الاسم التجاري: panadol، بنادول…" },
-  { field: "ingredient", label: "المادة الفعالة", hint: "المادة الفعالة: paracetamol…" },
-  { field: "company", label: "الشركة", hint: "الشركة: amoun، eva…" },
-  { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…" },
+const FILTERS: ReadonlyArray<{ field: SearchField; label: string; hint: string; short: string }> = [
+  { field: "all", label: "الكل", hint: "اسم الدواء أو المادة الفعالة…", short: "ابحث عن دواء…" },
+  { field: "name", label: "الاسم التجاري", hint: "الاسم التجاري: panadol، بنادول…", short: "الاسم التجاري…" },
+  { field: "ingredient", label: "المادة الفعالة", hint: "المادة الفعالة: paracetamol…", short: "المادة الفعالة…" },
+  { field: "company", label: "الشركة", hint: "الشركة: amoun، eva…", short: "اسم الشركة…" },
+  { field: "use", label: "الاستخدام", hint: "الاستخدام: مسكن، مضاد حيوي، analgesic…", short: "الاستخدام…" },
 ];
 
 type TabKey = "similars" | "alternatives" | "dose";
@@ -116,6 +117,8 @@ function onWorker(m: FromWorker): void {
     state.attribution = m.attribution;
     renderStatus();
     renderFooterData();
+    // the home screen shows the number of products
+    if (!state.query.trim() && !currentId()) renderResults();
     if (pendingRx) {
       matchRx(pendingRx);
       pendingRx = null;
@@ -164,6 +167,11 @@ function fail(message: string): void {
 }
 
 // ---------------------------------------------------------------- shell
+// a narrow phone gets the short hint: the long one was cut («اسم الدواء أو المادة الف…», Step 3 at 360 px)
+const NARROW = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 480px)") : null;
+function hintFor(x: { hint: string; short: string }): string {
+  return NARROW?.matches ? x.short : x.hint;
+}
 const searchInput = h("input", {
   id: "q",
   type: "search",
@@ -172,12 +180,12 @@ const searchInput = h("input", {
   autocapitalize: "off",
   spellcheck: "false",
   enterkeyhint: "search",
-  placeholder: FILTERS[0].hint,
+  placeholder: hintFor(FILTERS[0]),
   "aria-describedby": "status",
 });
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
-const installBtn = h("button", { type: "button", class: "btn small install", "aria-label": "ثبّت الدليل على الموبايل" }, h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
-const reloadBtn = h("button", { type: "button", class: "btn small reload", "aria-label": "إعادة تحميل الدليل", title: "إعادة تحميل" }, "↻");
+const installBtn = h("button", { type: "button", class: "btn small install", "aria-label": "ثبّت الدليل على الموبايل" }, svgIcon("phone", 16), h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
+const reloadBtn = h("button", { type: "button", class: "btn small reload", "aria-label": "إعادة تحميل الدليل", title: "إعادة تحميل" }, svgIcon("refresh", 16));
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
@@ -185,6 +193,7 @@ const ixBox = h("section", { class: "ixbox", "aria-label": "فحص التداخ�
 const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox, ixBox);
 const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "rx-file", tabindex: -1, "aria-hidden": "true" });
 const footerData = h("div", { class: "data-note" });
+const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, svgIcon("swap", 16), "فحص التداخلات");
 
 function shell(): HTMLElement {
   const top = h(
@@ -202,7 +211,7 @@ function shell(): HTMLElement {
     "form",
     { class: "search", role: "search", action: "#" },
     h("label", { class: "sr", for: "q" }, "ابحث عن دواء"),
-    h("span", { class: "search-ic", "aria-hidden": "true" }, icon()),
+    h("span", { class: "search-ic", "aria-hidden": "true" }, svgIcon("search")),
     searchInput
   );
   form.addEventListener("submit", (e) => {
@@ -210,7 +219,7 @@ function shell(): HTMLElement {
     searchInput.blur();
     runSearch(true);
   });
-  const rxBtn = h("button", { type: "button", class: "btn rx-btn" }, h("span", { "aria-hidden": "true" }, "📷"), " اقرأ روشتة");
+  const rxBtn = h("button", { type: "button", class: "btn rx-btn", "aria-label": "اقرأ روشتة بالصورة" }, svgIcon("camera"), h("span", { class: "lbl" }, "اقرأ روشتة"));
   rxBtn.addEventListener("click", () => rxInput.click());
   rxInput.addEventListener("change", () => {
     const f = rxInput.files?.[0];
@@ -220,36 +229,25 @@ function shell(): HTMLElement {
   const searchRow = h("div", { class: "search-row" }, form, rxBtn, rxInput);
   const filterSel = h("select", { id: "f", class: "filter-sel" }, ...FILTERS.map((x) => h("option", { value: x.field }, x.label))) as HTMLSelectElement;
   filterSel.value = state.field;
+  NARROW?.addEventListener?.("change", () => {
+    searchInput.placeholder = hintFor(FILTERS.find((o) => o.field === state.field) ?? FILTERS[0]);
+  });
   filterSel.addEventListener("change", () => {
     const x = FILTERS.find((o) => o.field === filterSel.value) ?? FILTERS[0];
     state.field = x.field;
-    searchInput.placeholder = x.hint;
+    searchInput.placeholder = hintFor(x);
     runSearch(true);
   });
-  const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, "💊 فحص التداخلات");
-  const filters = h("div", { class: "filters" }, h("label", { for: "f" }, "ابحث في"), filterSel, ixBtn);
+  const filters = h("div", { class: "filters" }, h("span", { class: "filter-wrap" }, h("label", { for: "f" }, "ابحث في"), filterSel), ixBtn);
   const foot = h(
     "footer",
     { class: "foot" },
     footerData,
-    h("p", { class: "copy" }, h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — saydaliti.site"))
+    h("p", { class: "copy" }, "دليل الدواء مقدَّم من ", h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — برنامج إدارة الصيدليات"), " · ", h("bdi", { dir: "ltr" }, "saydaliti.site"))
   );
   return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
 }
 
-function icon(): SVGSVGElement {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  const c = document.createElementNS(ns, "circle");
-  c.setAttribute("cx", "11");
-  c.setAttribute("cy", "11");
-  c.setAttribute("r", "7");
-  const l = document.createElementNS(ns, "path");
-  l.setAttribute("d", "M20 20l-4-4");
-  svg.append(c, l);
-  return svg;
-}
 
 // ---------------------------------------------------------------- pieces
 function drugName(d: Pick<Drug, "nameEn" | "nameAr">, tag: "span" | "h2" = "span", attrs: Attrs = {}): HTMLElement {
@@ -272,7 +270,7 @@ function resultRow(d: Drug, current: string | null): HTMLElement {
   return h(
     "a",
     { class: `res${d.id === current ? " on" : ""}`, href: `#d=${encodeURIComponent(d.id)}`, "aria-current": d.id === current ? "true" : null },
-    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta", dir: "ltr" }, meta) : null),
+    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(meta)) : null),
     h("span", { class: "res-price" }, h("b", {}, priceText(d.price)), changeBadge(d.change))
   );
 }
@@ -329,20 +327,57 @@ function renderResults(): void {
   resultsBox.replaceChildren(h("div", { class: "list-box" }, ...state.results.map((d) => resultRow(d, current))), more ?? "");
 }
 
+// the two tools: «فحص التداخلات» (a page) and «اقرأ روشتة» (the camera / a photo)
+function toolCards(): HTMLElement {
+  const rx = h(
+    "button",
+    { type: "button", class: "tool-card" },
+    h("span", { class: "tool-ic" }, svgIcon("camera", 26)),
+    h("span", { class: "tool-t" }, h("b", {}, "اقرأ روشتة بالصورة"), h("small", {}, "صوّر الروشتة ويطلعلك الأصناف"))
+  );
+  rx.addEventListener("click", () => rxInput.click());
+  const ix = h(
+    "a",
+    { class: "tool-card", href: "#ix=" },
+    h("span", { class: "tool-ic" }, svgIcon("swap", 26)),
+    h("span", { class: "tool-t" }, h("b", {}, "فحص التداخلات الدوائية"), h("small", {}, "ضيف أدوية الروشتة وشوف اللي بينها"))
+  );
+  return h("div", { class: "tool-cards" }, ix, rx);
+}
+
+function featureStrip(): HTMLElement {
+  const nf = new Intl.NumberFormat("en-US");
+  const f = (icon: Parameters<typeof svgIcon>[0], text: string) => h("li", {}, svgIcon(icon, 18), h("span", {}, text));
+  return h(
+    "ul",
+    { class: "features", "aria-label": "مميزات الدليل" },
+    f("database", state.count ? `${nf.format(state.count)} صنف محدث` : "كل الأصناف المصرية"),
+    f("tag", "المثائل والأرخص"),
+    f("offline", "يعمل أوفلاين"),
+    f("doc", "جرعات ونشرة مختصرة")
+  );
+}
+
 function home(): HTMLElement {
   return h(
     "div",
-    { class: "home card" },
-    h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 132, height: 132 }),
-    h("h1", {}, "ابحث عن أي دواء في دليل الدواء المصري")
+    { class: "home" },
+    h("div", { class: "home-hero" }, h("img", { class: "hero-logo", src: "./logo-hero.png", alt: "", width: 88, height: 88 }), h("h1", {}, "ابحث عن أي دواء في دليل الدواء المصري")),
+    toolCards(),
+    featureStrip()
   );
+}
+
+// a big screen before a drug is opened: the empty card side shows the tools instead
+function toolsPanel(): HTMLElement {
+  return h("div", { class: "tools-panel card" }, h("p", { class: "muted" }, "اختار دواء من القايمة عشان تشوف سعره ومثائله وجرعته."), toolCards());
 }
 
 function renderDetail(): void {
   const id = currentId();
   document.body.classList.toggle("has-detail", Boolean(id));
   if (!id) {
-    detailBox.replaceChildren();
+    detailBox.replaceChildren(layout.classList.contains("split") ? toolsPanel() : "");
     return;
   }
   const m = state.item;
@@ -358,7 +393,7 @@ function renderDetail(): void {
   const title = drugName(d, "h2", { tabindex: -1, id: "drug-title" });
   const facts = h("dl", { class: "facts" });
   const fact = (label: string, value: Child, wide = false) => facts.append(h("div", { class: wide ? "wide" : null }, h("dt", {}, label), h("dd", {}, value)));
-  if (d.ingredient) fact("المادة الفعالة", h("span", { dir: "ltr" }, d.ingredient), true);
+  if (d.ingredient) fact("المادة الفعالة", h("span", { dir: "ltr", class: "ing" }, plusBreaks(d.ingredient)), true);
   if (d.company) fact("الشركة", h("span", { dir: "ltr" }, d.company));
   const box = [packText(d.pack), d.strips && d.strips > 1 ? `${d.strips} شريط` : ""].filter(Boolean).join(" · ");
   if (box) fact("العلبة", box);
@@ -394,12 +429,12 @@ const IMAGE_SEARCH = "https://www.google.com/search?tbm=isch&q=";
 function imagesLink(d: Drug): HTMLElement | null {
   const q = (d.nameEn || d.nameAr || "").trim();
   if (!q) return null;
-  return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, "🖼️ صورة الدواء");
+  return h("a", { class: "btn small img-search", href: `${IMAGE_SEARCH}${encodeURIComponent(q)}`, target: "_blank", rel: "noopener noreferrer" }, svgIcon("image", 16), "صورة الدواء");
 }
 
 // «فحص التداخلات»: this drug joins the list, and the check opens
 function addToIxButton(d: Drug): HTMLElement {
-  const b = h("button", { type: "button", class: "btn small" }, "💊 فحص التداخلات");
+  const b = h("button", { type: "button", class: "btn small" }, svgIcon("swap", 16), "فحص التداخلات");
   b.addEventListener("click", () => {
     state.ix.drugs.set(d.id, d);
     const ids = state.ix.ids.includes(d.id) ? state.ix.ids : [...state.ix.ids, d.id].slice(-10);
@@ -501,7 +536,7 @@ function alternativesPanel(items: Drug[], total: number): HTMLElement {
   const box = h("div", { class: "list-box" });
   for (const d of items) {
     const row = relatedRow(d);
-    if (d.ingredient) row.querySelector(".res-main")?.append(h("span", { class: "meta ing", dir: "ltr" }, d.ingredient));
+    if (d.ingredient) row.querySelector(".res-main")?.append(h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(d.ingredient)));
     box.append(row);
   }
   panel.append(box);
@@ -617,7 +652,7 @@ function rxLine(line: RxLine): HTMLElement {
 
 function renderRx(): void {
   const r = state.rx;
-  const again = h("button", { type: "button", class: "btn" }, "📷 روشتة تانية");
+  const again = h("button", { type: "button", class: "btn" }, svgIcon("camera", 18), "روشتة تانية");
   again.addEventListener("click", () => rxInput.click());
   const parts: Child[] = [h("h1", { class: "rx-title" }, "قراءة الروشتة")];
   if (r.phase === "preview") {
@@ -692,7 +727,7 @@ function renderIxSearch(): void {
       "div",
       { class: "list-box" },
       ...state.ix.results.map((d) => {
-        const b = h("button", { type: "button", class: "res ix-add", disabled: state.ix.ids.includes(d.id) }, h("span", { class: "res-main" }, drugName(d), d.ingredient ? h("span", { class: "meta", dir: "ltr" }, d.ingredient) : null), h("span", { class: "res-price" }, h("b", {}, state.ix.ids.includes(d.id) ? "✓" : "+ ضيف")));
+        const b = h("button", { type: "button", class: "res ix-add", disabled: state.ix.ids.includes(d.id) }, h("span", { class: "res-main" }, drugName(d), d.ingredient ? h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(d.ingredient)) : null), h("span", { class: "res-price" }, h("b", {}, state.ix.ids.includes(d.id) ? "✓" : "+ ضيف")));
         b.addEventListener("click", () => {
           state.ix.drugs.set(d.id, d);
           ixInput.value = "";
@@ -717,20 +752,29 @@ function renderIx(): void {
     ...drugs.map((d) => {
       const x = h("button", { type: "button", class: "btn small", "aria-label": `شيل ${d.nameEn || d.nameAr || ""}` }, "✕");
       x.addEventListener("click", () => setIxIds(state.ix.ids.filter((id) => id !== d.id), false));
-      return h("li", {}, h("a", { href: `#d=${encodeURIComponent(d.id)}` }, drugName(d)), d.ingredient ? h("span", { class: "meta", dir: "ltr" }, d.ingredient) : null, x);
+      return h("li", {}, h("a", { href: `#d=${encodeURIComponent(d.id)}` }, drugName(d)), d.ingredient ? h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(d.ingredient)) : null, x);
     })
   );
   const clear = h("button", { type: "button", class: "btn small" }, "امسح الكل");
   clear.addEventListener("click", () => setIxIds([], false));
+  // big screen: the list being built on one side, the result beside it
   ixBox.replaceChildren(
     h("h1", { class: "rx-title" }, "فحص التداخلات"),
     h("p", { class: "fda-note", role: "note" }, "بيدوّر في نشرة كل دواء على أي ذكر للدواء التاني أو مجموعته. ", FDA_NOTE),
-    h("label", { class: "ix-add-label", for: "ix-q" }, "ضيف دواء"),
-    h("div", { class: "search ix-search" }, h("span", { class: "search-ic", "aria-hidden": "true" }, icon()), ixInput),
-    ixFound,
-    drugs.length ? chosen : "",
-    drugs.length ? h("div", { class: "row" }, clear) : "",
-    loading ? h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح الأدوية…") : interactionsResult({ drugs, isCurrent: () => run === ixRun && isIx() })
+    h(
+      "div",
+      { class: "ix-grid" },
+      h(
+        "div",
+        { class: "ix-side" },
+        h("label", { class: "ix-add-label", for: "ix-q" }, "ضيف دواء"),
+        h("div", { class: "search ix-search" }, h("span", { class: "search-ic", "aria-hidden": "true" }, svgIcon("search")), ixInput),
+        ixFound,
+        drugs.length ? chosen : "",
+        drugs.length ? h("div", { class: "row" }, clear) : ""
+      ),
+      h("div", { class: "ix-main" }, loading ? h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفتح الأدوية…") : interactionsResult({ drugs, isCurrent: () => run === ixRun && isIx() }))
+    )
   );
   renderIxSearch();
 }
@@ -793,6 +837,8 @@ function setIxIds(ids: string[], push: boolean): void {
 function route(): void {
   document.body.classList.toggle("in-rx", isRx());
   document.body.classList.toggle("in-ix", isIx());
+  if (isIx()) ixBtn.setAttribute("aria-current", "page");
+  else ixBtn.removeAttribute("aria-current");
   if (isIx()) {
     state.ix.ids = ixIdsFromHash();
     const missing = state.ix.ids.filter((id) => !state.ix.drugs.has(id));

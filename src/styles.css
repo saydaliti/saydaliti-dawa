@@ -79,6 +79,26 @@ a {
     display: inline;
   }
 }
+/* a 360 px phone: the name «دليل الدواء» stays whole (Step 3 found it cut by 6 px) */
+@media (max-width: 400px) {
+  .top {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .top .brand {
+    gap: 7px;
+  }
+  .top .brand img {
+    width: 32px;
+    height: 32px;
+  }
+  .top .row {
+    gap: 5px;
+  }
+  .top .btn.small {
+    padding-inline: 9px;
+  }
+}
 
 /* ---------------- «ثبّت» steps (iPhone / no install prompt) ---------------- */
 .sheet {
@@ -113,6 +133,30 @@ a {
   align-items: stretch;
   max-width: 760px;
   margin: 4px auto 6px;
+  /* one page scroll: the search stays at the top while reading a long card */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 6px 0;
+  background: var(--mint-soft);
+}
+.rx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 520px) {
+  /* the name «دليل الدواء» fits: the install button is words only */
+  .install .ic {
+    display: none;
+  }
+  /* room for the search words on a phone: the camera button is an icon */
+  .rx-btn .lbl {
+    display: none;
+  }
+  .rx-btn {
+    padding-inline: 12px;
+  }
 }
 .search-row .search {
   flex: 1;
@@ -258,10 +302,6 @@ body.in-rx .filters {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
   }
   .detail {
-    position: sticky;
-    top: 78px;
-    max-height: calc(100vh - 92px);
-    overflow: auto;
     border-radius: var(--radius);
   }
   .back {
@@ -314,7 +354,7 @@ body.in-rx .filters {
   display: flex;
   flex-direction: column;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .dname .en {
   font-weight: 700;
@@ -332,7 +372,7 @@ body.in-rx .filters {
   color: var(--muted);
   font-size: 0.78rem;
   text-align: right;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .res-price {
   display: flex;
@@ -381,14 +421,110 @@ body.in-rx .filters {
 .home {
   text-align: center;
 }
+.home-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 10px 0 16px;
+}
 .hero-logo {
   display: block;
-  margin: 0 auto 10px;
-  border-radius: 24px;
+  border-radius: 20px;
 }
 .home h1 {
   font-size: 1.3rem;
   margin: 0;
+  text-align: start;
+}
+.tool-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.tool-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: #fff;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.tool-card:hover {
+  background: var(--row-hover);
+}
+.tool-card:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.tool-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--mint-soft);
+  color: var(--primary);
+}
+.tool-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.tool-t b {
+  font-size: 1.02rem;
+}
+.tool-t small {
+  color: var(--muted);
+}
+.features {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  margin: 16px 0 0;
+  padding: 10px;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.features li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.features .ic {
+  color: var(--primary);
+}
+.tools-panel .tool-cards {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 10px;
+}
+@media (max-width: 899px) {
+  .tools-panel {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .tool-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-hero {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .home h1 {
+    text-align: center;
+    font-size: 1.15rem;
+  }
 }
 .empty {
   background: #fff;
@@ -450,7 +586,7 @@ body.in-rx .filters {
 }
 .facts dd {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .terms {
   display: flex;
@@ -465,21 +601,31 @@ body.in-rx .filters {
   background: #fff;
 }
 .dtabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 4px 0 10px;
-  flex-wrap: wrap;
 }
 .dtabs [role="tab"] {
   border: var(--edge-w) solid var(--edge);
   background: #fff;
   color: var(--text);
   border-radius: 999px;
-  padding: 5px 14px;
+  padding: 6px 6px;
   font: inherit;
   font-weight: 700;
   font-size: 0.9rem;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+@media (max-width: 420px) {
+  .dtabs [role="tab"] {
+    font-size: 0.8rem;
+    padding: 6px 2px;
+  }
 }
 .dtabs [role="tab"][aria-selected="true"] {
   background: var(--primary);
@@ -566,7 +712,7 @@ body.in-rx .detail {
 }
 .rx-written {
   font-weight: 700;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .rx-chips {
   display: flex;
@@ -601,7 +747,12 @@ body.in-rx .detail {
   margin: 22px 14px 0;
   text-align: start;
   font-size: 0.86rem;
-  color: var(--muted);
+  /* on the mint page --muted is too light for small text */
+  color: #3d5247;
+}
+.foot a {
+  color: var(--primary);
+  font-weight: 700;
 }
 .data-note p,
 .copy {
@@ -660,6 +811,61 @@ body.in-rx .detail {
 .filters .ix-btn {
   flex: none;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ix-btn[aria-current="page"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+/* the search filter means nothing on the interactions page */
+body.in-ix .filter-wrap {
+  visibility: hidden;
+}
+/* the interactions page uses the whole width (two columns on a big screen) */
+body.in-ix .layout,
+body.in-ix .layout.split {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ix-grid {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .ix-grid {
+    grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
+  }
+  .ix-side {
+    position: sticky;
+    top: 70px;
+  }
+}
+.btn .ic {
+  flex: none;
+  vertical-align: -3px;
+}
+.btn.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ic {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 body.in-ix .status:not(.error) {
   display: none;
@@ -667,7 +873,7 @@ body.in-ix .status:not(.error) {
 .ixbox,
 .fda {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .ix-list li > a {
   min-width: 0;
@@ -723,12 +929,10 @@ body.in-ix .status:not(.error) {
   text-align: left;
   font-size: 0.86rem;
   line-height: 1.55;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .fda-text {
   padding: 0 0 10px;
-  max-height: 60vh;
-  overflow: auto;
 }
 .fda-quote {
   background: #fff;
@@ -789,7 +993,7 @@ body.in-ix .status:not(.error) {
 }
 body.in-ix .ixbox {
   display: block;
-  max-width: 760px;
+  max-width: 1180px;
   margin: 0 auto;
   width: 100%;
 }
@@ -877,4 +1081,90 @@ button.res:disabled {
 .badge.warn {
   background: #8a5a00;
   color: #fff;
+}
+
+/* ---------------- «الجرعة والنشرة»: automatic dose, short leaflet ---------------- */
+.auto-dose {
+  background: #fff;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin: 0 0 10px;
+}
+.auto-dose h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+.age-row {
+  display: flex;
+  gap: 6px;
+}
+.age-row input {
+  flex: 1;
+  min-width: 0;
+}
+.age-row select {
+  flex: none;
+  width: auto;
+}
+.auto-out {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--mint-soft);
+}
+.auto-out p {
+  margin: 0 0 4px;
+}
+.auto-main {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+.auto-mg {
+  font-weight: 700;
+}
+.auto-src summary,
+.manual-calc > summary,
+.fda-full > summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin: 8px 0 4px;
+}
+.manual-calc {
+  margin: 0 0 12px;
+}
+.fda-sum {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+.sum-b {
+  background: #fff;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+.sum-b h4 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.sum-b ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  text-align: left;
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+/* the ceiling must stand out */
+.sum-max {
+  border-color: #b9382b;
+  border-width: 2px;
+  background: #fff6f4;
+}
+.sum-max h4 {
+  color: #9a2a1e;
+}
+.sum-warn {
+  border-color: #c98a1b;
 }

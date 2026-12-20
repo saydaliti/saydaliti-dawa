@@ -51,7 +51,7 @@ export interface LabelFile {
   sec: Partial<Record<SectionKey, string>>;
 }
 
-export type SectionKey = "i" | "c" | "b" | "d" | "p" | "g" | "o" | "n" | "a" | "a2";
+export type SectionKey = "i" | "c" | "b" | "d" | "p" | "g" | "o" | "n" | "a" | "a2" | "pr" | "l" | "l2" | "pb";
 
 export const SECTION_TITLES: Record<SectionKey, string> = {
   b: "تحذير مهم (Boxed Warning)",
@@ -64,6 +64,10 @@ export const SECTION_TITLES: Record<SectionKey, string> = {
   o: "طريقة الاستعمال (Directions)",
   p: "الأطفال (Pediatric use)",
   g: "كبار السن (Geriatric use)",
+  pr: "الحمل (Pregnancy)",
+  l: "الرضاعة (Lactation)",
+  l2: "الرضاعة (Nursing mothers)",
+  pb: "الحمل والرضاعة (OTC)",
 };
 
 /** where interactions are looked for, the strongest wording first */
@@ -273,6 +277,49 @@ export function concentrationOf(name: string | null | undefined): number | null 
   if (!(amount > 0) || !(ml > 0)) return null;
   const mg = unit === "mcg" ? amount / 1000 : unit.startsWith("g") ? amount * 1000 : amount;
   return Math.round((mg / ml) * 10000) / 10000;
+}
+
+// amoxicillin/clavulanate suspensions are named by the TOTAL of the two (457 = 400 + 57), but the dose is the
+// amoxicillin's: the total → the amoxicillin in the same 5 ml
+const AMOX_CLAV_TOTAL: Record<string, number> = { "156": 125, "156.25": 125, "228": 200, "228.5": 200, "312": 250, "312.5": 250, "457": 400, "642.9": 600, "643": 600 };
+
+export interface DoseConcentration {
+  /** mg of the dosed ingredient in 1 ml; null when it can't be known from the name */
+  mgPerMl: number | null;
+  /** the ingredient the dose is counted on, for a combination («amoxicillin», «trimethoprim»); null = single */
+  component: string | null;
+  /** Arabic hint under the field */
+  hint: string;
+}
+
+/**
+ * The concentration the dose is counted on. One ingredient: the name's «mg/ml». A combination: the right
+ * ingredient only (amoxicillin of «457mg/5ml» = 80 mg/ml, not 91.4; trimethoprim of co-trimoxazole = total ÷ 6),
+ * and nothing for any other combination (the pharmacist types it): the old calculator took the total and gave
+ * ~12 % too little.
+ */
+export function doseConcentration(name: string | null | undefined, ingredient: string | null | undefined): DoseConcentration {
+  const ing = String(ingredient ?? "").toLowerCase();
+  const combo = /\+|\band\b|\//.test(ing.replace(/\s+/g, " "));
+  const n = String(name ?? "").toLowerCase();
+  if (!combo) {
+    const c = concentrationOf(name);
+    return { mgPerMl: c, component: null, hint: c ? "من اسم الصنف — اتأكد منه" : "للشراب والنقط بس" };
+  }
+  if (/amoxicillin/.test(ing) && /clavul/.test(ing)) {
+    if (/\bes[\s-]*600\b/.test(n)) return { mgPerMl: 120, component: "amoxicillin", hint: "أموكسيسيلين 600 مجم في 5 مل (ES-600) — اتأكد من العلبة" };
+    const m = /(\d+(?:\.\d+)?)\s*mg\s*\/\s*5\s*ml/.exec(n);
+    const amox = m ? AMOX_CLAV_TOTAL[String(Number(m[1]))] : undefined;
+    if (amox) return { mgPerMl: amox / 5, component: "amoxicillin", hint: `الأموكسيسيلين بس: ${amox} مجم في 5 مل (من ${m![1]}) — اتأكد من العلبة` };
+    return { mgPerMl: null, component: "amoxicillin", hint: "تركيبة: اكتب تركيز الأموكسيسيلين بس (مش المجموع)" };
+  }
+  if (/sulfamethoxazole/.test(ing) && /trimethoprim/.test(ing)) {
+    const m = /(\d+(?:\.\d+)?)\s*mg\s*\/\s*5\s*ml/.exec(n);
+    // co-trimoxazole is always 5 : 1 (200 + 40 = 240 in 5 ml)
+    if (m && Number(m[1]) > 0) return { mgPerMl: Math.round((Number(m[1]) / 6 / 5) * 10000) / 10000, component: "trimethoprim", hint: `التريميثوبريم بس: ${Math.round((Number(m[1]) / 6) * 10) / 10} مجم في 5 مل — اتأكد من العلبة` };
+    return { mgPerMl: null, component: "trimethoprim", hint: "تركيبة: اكتب تركيز التريميثوبريم بس (مثلاً 40 مجم في 5 مل = 8)" };
+  }
+  return { mgPerMl: null, component: "?", hint: "تركيبة: اكتب تركيز المادة اللي الجرعة بتتحسب عليها" };
 }
 
 export interface DoseInput {
