@@ -44,16 +44,30 @@ export type AutoResult =
       asNeeded: boolean;
       /** the chart row used (table options) */
       band: string | null;
+      /** how the row was chosen: by the weight typed, by the age, by both, or by the age with the lower dose (the
+       *  weight not known for a chart that needs it) */
+      bandBy: "weight" | "age" | "both" | "ageLower" | null;
+      /** the weight (real or estimated) changed the dose: false for a chart by age only */
+      usedWeight: boolean;
+      /** the step the ml are rounded to: 0.5 (syrup syringe / spoon) or 0.1 (dropper) */
+      measureStep: 0.5 | 0.1;
+      /** a starting dose that may be raised: the most mg a day, as two doses 12 hours apart */
+      upTo: { mgPerDay: number; mgPerDose: number; mlPerDose: number | null; mlMeasured: number | null } | null;
     }
   | { ok: false; reason: "input" | "weight" | "age" | "old" | "adult" | "times"; message: string };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+// the exact ml keeps two decimals: 2.5 mg of a 10 mg/ml drop is 0.25 ml, not «0.3»
+const r2 = (v: number) => Math.round(v * 100) / 100;
+// mg: small fixed doses keep their two decimals (levocetirizine 1.25 mg, not «1.3»); big ones one decimal
+const rmg = (v: number) => (v < 10 ? r2(v) : r1(v));
 const half = (v: number) => Math.max(0.5, Math.round(v * 2) / 2);
 // drops are measured with the dropper's 0.1 ml marks: half a ml would be 30 % off a 1.6 ml dose
 const tenth = (v: number) => Math.max(0.1, Math.round(v * 10) / 10);
 
 function ageText(months: number): string {
   if (months === 24) return "سنتين";
+  if (months === 12) return "سنة";
   if (months < 24) return `${months} شهر`;
   return `${Math.round((months / 12) * 10) / 10} سنة`;
 }
@@ -106,9 +120,36 @@ export function autoDose(i: AutoInput): AutoResult {
   let lo: number;
   let hi: number;
   let band: DoseBand | null = null;
-  if (byTable) {
+  let bandBy: "weight" | "age" | "both" | "ageLower" | null = null;
+  const match = option.match ?? "weightOrAge";
+  if (byTable && match !== "weightOrAge") {
+    // antihistamines: a fixed dose by AGE (the labels give no weight); loratadine 6–11 years also by weight
+    const table = option.table as readonly DoseBand[];
+    if (age === null) return { ok: false, reason: "input", message: "الجرعة دي في النشرة بالسن. اكتب السن." };
+    const rows = table.filter((b) => age >= b.minAgeMonths && age < b.maxAgeMonths);
+    if (!rows.length) {
+      return age < Math.min(...table.map((b) => b.minAgeMonths))
+        ? { ok: false, reason: "age", message: `جدول النشرة بيبدأ من سن ${ageText(Math.min(...table.map((b) => b.minAgeMonths)))}. السن ده أصغر — ارجع للطبيب.` }
+        : { ok: false, reason: "old", message: "السن ده أكبر من جدول الأطفال في النشرة. شوف جرعة الكبار." };
+    }
+    if (match === "age" || rows.length === 1) {
+      band = rows[0];
+      bandBy = "age";
+    } else if (estimated) {
+      // the chart needs the weight and it wasn't typed: the LOWER dose of that age, never the higher
+      band = rows.reduce((a, b) => (b.mg < a.mg ? b : a));
+      bandBy = "ageLower";
+    } else {
+      band = rows.find((b) => weight! >= b.minKg && weight! < b.maxKg) ?? null;
+      bandBy = "both";
+      if (!band) return { ok: false, reason: "weight", message: "الوزن ده برا جدول النشرة للسن ده. ارجع للطبيب." };
+    }
+    lo = band.mg;
+    hi = band.mg;
+  } else if (byTable) {
     // the chart: by weight when it was typed (the labels: «if possible, use weight»), otherwise by age
     const table = option.table as readonly DoseBand[];
+    bandBy = estimated ? "age" : "weight";
     if (!estimated) {
       band = table.find((b) => weight! >= b.minKg && weight! < b.maxKg) ?? null;
       if (!band) {
@@ -154,7 +195,8 @@ export function autoDose(i: AutoInput): AutoResult {
     }
   }
   const conc = i.mgPerMl !== null && i.mgPerMl !== undefined && i.mgPerMl > 0 && i.mgPerMl <= 10000 ? i.mgPerMl : null;
-  const ml = (mg: number) => (conc ? r1(mg / conc) : null);
+  const ml = (mg: number) => (conc ? r2(mg / conc) : null);
+  const measure = (mg: number) => (i.fineMeasure ? tenth(mg / conc!) : half(mg / conc!));
   let firstMg = option.firstDayMgPerKg ? weight * option.firstDayMgPerKg : null;
   if (firstMg !== null && option.maxFirstDayMg !== undefined && firstMg > option.maxFirstDayMg) {
     firstMg = option.maxFirstDayMg;
@@ -169,18 +211,26 @@ export function autoDose(i: AutoInput): AutoResult {
     everyHoursRange: option.everyHours ? [option.everyHours[0], option.everyHours[1]] : null,
     asNeeded: Boolean(option.everyHours),
     band: band ? band.label : null,
-    mgPerDose: [r1(lo), r1(hi)],
-    mgPerDay: [r1(lo * times), r1(hi * times)],
+    bandBy,
+    usedWeight: !(byTable && match !== "weightOrAge") || bandBy === "both",
+    measureStep: i.fineMeasure ? 0.1 : 0.5,
+    upTo:
+      band?.upToMgPerDay !== undefined && band.upToMgPerDay > band.mg
+        ? { mgPerDay: rmg(band.upToMgPerDay), mgPerDose: rmg(band.upToMgPerDay / 2), mlPerDose: ml(band.upToMgPerDay / 2), mlMeasured: conc ? measure(band.upToMgPerDay / 2) : null }
+        : null,
+    mgPerDose: [rmg(lo), rmg(hi)],
+    mgPerDay: [rmg(lo * times), rmg(hi * times)],
     mlPerDose: conc ? [ml(lo) as number, ml(hi) as number] : null,
-    mlMeasured: conc ? (i.fineMeasure ? [tenth(lo / conc), tenth(hi / conc)] : [half(lo / conc), half(hi / conc)]) : null,
+    mlMeasured: conc ? [measure(lo), measure(hi)] : null,
     capped,
-    firstDay: firstMg !== null ? { mg: r1(firstMg), ml: ml(firstMg) } : null,
+    firstDay: firstMg !== null ? { mg: rmg(firstMg), ml: ml(firstMg) } : null,
   };
 }
 
 /** «5 مل» / «5 لـ 7.5 مل» */
 export function rangeText(v: [number, number], unit: string): string {
-  const f = (x: number) => String(Math.round(x * 10) / 10);
+  // two decimals only where they matter (1.25 mg, 0.25 ml); 333.3 stays one
+  const f = (x: number) => String(Math.abs(x) < 10 ? Math.round(x * 100) / 100 : Math.round(x * 10) / 10);
   return v[0] === v[1] ? `${f(v[0])} ${unit}` : `${f(v[0])} لـ ${f(v[1])} ${unit}`;
 }
 

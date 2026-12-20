@@ -41,10 +41,15 @@ export function resultLines(res: Extract<AutoResult, { ok: true }>, option: Dose
   const mg = `${rangeText(res.mgPerDose, "مجم")} للجرعة · ${res.asNeeded ? "لحد " : ""}${rangeText(res.mgPerDay, "مجم")} في اليوم`;
   const main = res.mlMeasured ? `${rangeText(res.mlMeasured, "مل")} ${every}` : `${rangeText(res.mgPerDose, "مجم")} ${every}`;
   const notes: string[] = [];
-  if (res.mlPerDose && (res.mlPerDose[0] !== res.mlMeasured?.[0] || res.mlPerDose[1] !== res.mlMeasured?.[1])) notes.push(`بالظبط ${rangeText(res.mlPerDose, "مل")}، اتقرّبت لأقرب نص مل.`);
+  if (res.mlPerDose && (res.mlPerDose[0] !== res.mlMeasured?.[0] || res.mlPerDose[1] !== res.mlMeasured?.[1])) notes.push(`بالظبط ${rangeText(res.mlPerDose, "مل")}، اتقرّبت لأقرب ${res.measureStep === 0.1 ? "0.1 مل (شَرطة القطارة)" : "نص مل"}.`);
+  if (res.upTo) {
+    const dose = res.upTo.mlMeasured !== null ? `${String(res.upTo.mlMeasured)} مل (= ${String(res.upTo.mgPerDose)} مجم)` : `${String(res.upTo.mgPerDose)} مجم`;
+    notes.push(`لو الجرعة دي مش كفاية: ممكن تزيد لحد ${String(res.upTo.mgPerDay)} مجم في اليوم — ${dose} كل 12 ساعة.`);
+  }
   if (res.firstDay) notes.push(`أول يوم: ${res.firstDay.ml !== null ? `${String(res.firstDay.ml)} مل (= ${String(res.firstDay.mg)} مجم)` : `${String(res.firstDay.mg)} مجم`} مرة واحدة، وبعدها الجرعة دي.`);
   if (res.asNeeded) notes.push(`بحد أقصى ${res.times === 1 ? "مرة واحدة" : `${res.times} مرات`} في اليوم.`);
-  if (res.band) notes.push(`من جدول النشرة: ${res.band}${res.estimated ? " (بالسن)" : " (بالوزن)"}.`);
+  const by = { weight: " (بالوزن)", age: " (بالسن)", both: " (بالسن والوزن)", ageLower: " (بالسن — الوزن مش معروف، فاخترنا الجرعة الأقل)" } as const;
+  if (res.band) notes.push(`من جدول النشرة: ${res.band}${res.bandBy ? by[res.bandBy] : ""}.`);
   if (option.days) notes.push(`المدة في النشرة: ${option.days}.`);
   return { main, mg, notes };
 }
@@ -54,12 +59,25 @@ export function resultLines(res: Extract<AutoResult, { ok: true }>, option: Dose
  *  concentration (paracetamol ≥ 80 mg/ml) — gets a red line above the result and a dropper's 0.1 ml. A strong SYRUP
  *  (azithromycin 200/5 = 40, Augmentin ES = 120 mg/ml) is not drops. */
 export function isDropsRisk(mgPerMl: number | null, name: string, rule?: Pick<DoseRule, "dropsFromMgPerMl"> | null): boolean {
-  if (/\bdrops?\b|نقط/i.test(name)) return true;
+  if (/\b(?:drops?|dps)\b|نقط/i.test(name)) return true;
   return rule?.dropsFromMgPerMl !== undefined && mgPerMl !== null && mgPerMl >= rule.dropsFromMgPerMl;
 }
 function dropsWarning(mgPerMl: number | null, name: string, rule: DoseRule): HTMLElement | "" {
   if (!isDropsRisk(mgPerMl, name, rule)) return "";
   return h("p", { class: "error drops-warn" }, `تنبيه: ده نقط${mgPerMl ? ` (${String(mgPerMl)} مجم في 1 مل)` : ""}. النقط أقوى من الشراب بكتير — اتأكد من التركيز وقيس بالقطارة (0.1 مل) قبل ما تدي الجرعة.`);
+}
+
+/** A strength this drug isn't sold in (rules.usualMgPerMl): «epirizine 5mg/ml syrup» is most likely 5 mg/5 ml — the
+ *  dose would be a fifth. Within 2 % of a usual strength is fine. */
+export function isUnusualConcentration(mgPerMl: number | null, rule: Pick<DoseRule, "usualMgPerMl"> | null | undefined): boolean {
+  const usual = Array.isArray(rule?.usualMgPerMl) ? rule!.usualMgPerMl : [];
+  if (!usual.length || mgPerMl === null || !(mgPerMl > 0)) return false;
+  return !usual.some((u) => Math.abs(mgPerMl - u) / u <= 0.02);
+}
+function concWarning(mgPerMl: number | null, rule: DoseRule): HTMLElement | "" {
+  if (!isUnusualConcentration(mgPerMl, rule)) return "";
+  const usual = (rule.usualMgPerMl ?? []).map((u) => String(u)).join(" أو ");
+  return h("p", { class: "error conc-warn" }, `تنبيه: التركيز ده (${String(mgPerMl)} مجم في 1 مل) مش من التركيزات المعروفة لـ${rule.name} (${usual} مجم في 1 مل). اتأكد من العلبة قبل ما تدي الجرعة.`);
 }
 
 export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElement {
@@ -137,7 +155,7 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
       out.replaceChildren(h("p", { class: "error" }, res.message));
       return;
     }
-    weightHint.textContent = res.estimated ? `وزن تقديري ${String(res.weightKg)} كجم — عدّله لو تعرف الوزن الفعلي` : "";
+    weightHint.textContent = res.estimated && res.usedWeight ? `وزن تقديري ${String(res.weightKg)} كجم — عدّله لو تعرف الوزن الفعلي` : "";
     const t = resultLines(res, o);
     const c = liquid ? num(concIn) : null;
     // a tablet / capsule: how many of this strength
@@ -145,11 +163,12 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
     const every = t.main.slice(rangeText(res.mgPerDose, "مجم").length).trim();
     out.replaceChildren(
       dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
+      concWarning(c, rule),
       h("p", { class: "auto-main" }, units && solid ? `${unitsText(units.units, solid.one)} ${every}` : t.main),
       units ? h("p", { class: "small" }, `= ${String(units.mg)} مجم للجرعة${units.units % 1 ? " (نص القرص: لو القرص بيتقسم)" : ""}.`) : "",
       solid && unitMg && !units ? h("p", { class: "fda-warn" }, `مفيش عدد ${solid.one === "قرص" ? "أقراص" : "وحدات"} من تركيز ${String(unitMg)} مجم بيطلع بالجرعة دي. اختار تركيز تاني أو الشراب.`) : "",
       h("p", { class: "auto-mg" }, t.mg),
-      res.estimated ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",
+      res.estimated && res.usedWeight && res.bandBy !== "ageLower" ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",
       res.capped ? h("p", { class: "fda-warn" }, "الجرعة اتقصّت عند الحد الأقصى اللي في المصادر.") : "",
       liquid && !res.mlMeasured ? h("p", { class: "muted small" }, "اكتب التركيز عشان تطلع بالمل.") : "",
       ageMonths === null ? h("p", { class: "muted small" }, "اكتب السن كمان عشان نتأكد إن الجرعة دي مسموحة للسن.") : "",
