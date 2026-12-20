@@ -17,18 +17,16 @@ export const RX_MAX_PER_NETWORK = 15;
 export const RX_MAX_PER_DAY = 300;
 export const RX_MAX_PER_DAY_SHARED_KEY = 100;
 export const RX_MAX_ITEMS = 20;
-/** Tried in order. Measured on Dec 19 with the program's key: gemini-3.5-flash-lite read a prescription in 1.3 s;
- *  gemini-flash-latest was over its quota (429) or gave no reply in 75 s; gemini-flash-lite-latest was busy (503).
- *  `thinking`: ask for less thinking (only the big model thinks a lot by default). */
-export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean }> = [
-  { model: "gemini-3.5-flash-lite", thinking: false },
-  { model: "gemini-flash-lite-latest", thinking: false },
-  { model: "gemini-flash-latest", thinking: true },
+/** Tried in order, each with its own wait. Measured on Dec 20 on a handwritten prescription (Epicephin, Tavanic,
+ *  Doxy…, Flagyl): gemini-flash-latest with low thinking read it right in 31 s (a typed one took 61 s while 8 readings ran at once); gemini-3.5-flash-lite answered in
+ *  1.3 s but read other medicines (Concor, Jardiance), so it is only the fallback when the big model is busy (429) or
+ *  slow. `thinking`: ask for less thinking (the big model thinks a lot by default). */
+export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean; timeoutMs: number }> = [
+  { model: "gemini-flash-latest", thinking: true, timeoutMs: 70_000 },
+  { model: "gemini-3.5-flash-lite", thinking: false, timeoutMs: 8_000 },
 ];
-/** one model's call: a fast model answers in seconds, so a stuck one hands over to the next */
-export const RX_TIMEOUT_MS = 25_000;
 /** the whole reading, every model included: under the page's own 90 s wait, so the page always gets an answer */
-export const RX_TOTAL_MS = 75_000;
+export const RX_TOTAL_MS = 80_000;
 /** less thinking = a much faster reply (a reading took 53–120 s with the default); the function retries without it
  *  when a model refuses the setting */
 export const RX_THINKING_LEVEL = "low";
