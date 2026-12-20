@@ -183,3 +183,31 @@ export function rangeText(v: [number, number], unit: string): string {
   const f = (x: number) => String(Math.round(x * 10) / 10);
   return v[0] === v[1] ? `${f(v[0])} ${unit}` : `${f(v[0])} لـ ${f(v[1])} ${unit}`;
 }
+
+/**
+ * A dose range in mg → how many tablets / capsules of this strength: the count (½ steps for a tablet, whole units
+ * otherwise) whose mg is inside the range, or the nearest one within 10 % of it; never above the label's highest
+ * single dose. null when no count fits (another strength or the syrup is needed).
+ */
+export function unitsFor(mgPerDose: readonly [number, number], unitMg: number, halves: boolean, maxMgPerDose?: number): { units: number; mg: number } | null {
+  if (!(unitMg > 0) || !(mgPerDose[0] > 0) || !(mgPerDose[1] >= mgPerDose[0])) return null;
+  const step = halves ? 0.5 : 1;
+  const lo = mgPerDose[0] * 0.9;
+  const hi = Math.min(mgPerDose[1] * 1.1, maxMgPerDose ?? Infinity);
+  const mid = (mgPerDose[0] + mgPerDose[1]) / 2;
+  let best: { units: number; mg: number } | null = null;
+  for (let u = step; u <= 8; u += step) {
+    const mg = Math.round(u * unitMg * 100) / 100;
+    if (mg < lo || mg > hi) continue;
+    if (!best || Math.abs(mg - mid) < Math.abs(best.mg - mid)) best = { units: u, mg };
+  }
+  return best;
+}
+
+/** «½ قرص» / «1 قرص» / «1½ قرص» / «2 كبسولة» */
+export function unitsText(units: number, one: string): string {
+  const whole = Math.floor(units);
+  const half = units - whole >= 0.5;
+  if (whole === 0) return `½ ${one}`;
+  return `${String(whole)}${half ? "½" : ""} ${one}`;
+}

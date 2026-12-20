@@ -317,9 +317,17 @@ export function doseConcentration(name: string | null | undefined, ingredient: s
   // British spellings too («amoxycillin», «sulphamethoxazole»: how the Egyptian list writes them)
   if (/amox[iy]cill?in/.test(ing) && /clavul/.test(ing)) {
     if (/\bes[\s-]*600\b/.test(n)) return { mgPerMl: 120, component: "amoxicillin", hint: "أموكسيسيلين 600 مجم في 5 مل (ES-600) — اتأكد من العلبة" };
-    const m = /(\d+(?:\.\d+)?)\s*mg\s*\/\s*5\s*ml/.exec(n);
+    // «156.25/5ml» (no mg) too
+    const m = /(\d+(?:\.\d+)?)\s*(?:mg)?\s*\/\s*5\s*ml/.exec(n);
     const amox = m ? AMOX_CLAV_TOTAL[String(Number(m[1]))] : undefined;
     if (amox) return { mgPerMl: amox / 5, component: "amoxicillin", hint: `الأموكسيسيلين بس: ${amox} مجم في 5 مل (من ${m![1]}) — اتأكد من العلبة` };
+    // «250mg/62.5mg susp.»: the two amounts of a 5 ml spoon (4 : 1), the first is the amoxicillin
+    const two = /\b(\d{2,4}(?:\.\d+)?)\s*mg\s*\/\s*(\d{1,3}(?:\.\d+)?)\s*mg\b/.exec(n);
+    if (two && /susp|syrup|\bml\b/.test(n) && Math.abs(Number(two[1]) / Number(two[2]) - 4) < 0.01) {
+      return { mgPerMl: Number(two[1]) / 5, component: "amoxicillin", hint: `الأموكسيسيلين بس: ${two[1]} مجم في 5 مل (من ${two[1]}/${two[2]}) — اتأكد من العلبة` };
+    }
+    // infant drops «62.5mg/ml»: 50 mg amoxicillin + 12.5 mg clavulanate in 1 ml
+    if (/drops?/.test(n) && /\b62\.5\s*mg\s*\/\s*ml\b/.test(n)) return { mgPerMl: 50, component: "amoxicillin", hint: "الأموكسيسيلين بس: 50 مجم في 1 مل (من 62.5) — اتأكد من العلبة" };
     return { mgPerMl: null, component: "amoxicillin", hint: "تركيبة: اكتب تركيز الأموكسيسيلين بس (مش المجموع)" };
   }
   if (/sul(?:f|ph)amethoxazole/.test(ing) && /trimethoprim/.test(ing)) {
@@ -381,4 +389,45 @@ export function doseCalc(i: DoseInput): DoseOutput {
     mlPerDose: i.mgPerMl ? round(perDose / i.mgPerMl, 1) : null,
     overMax: i.maxMgPerDose !== null && perDose > i.maxMgPerDose + 1e-9,
   };
+}
+
+/** Forms counted in units (a tablet, a capsule …): the dose becomes «1 قرص» instead of ml. */
+export const SOLID_FORMS: Readonly<Record<string, { one: string; halves: boolean }>> = {
+  tab: { one: "قرص", halves: true },
+  cap: { one: "كبسولة", halves: false },
+  sachet: { one: "كيس", halves: false },
+  supp: { one: "لبوس", halves: false },
+};
+
+// amoxicillin/clavulanate tablets are named by the total: 1 gm = 875 + 125, 625 = 500 + 125, 375 = 250 + 125;
+// chewables 457 = 400 + 57, 228.5 = 200 + 28.5
+const AMOX_CLAV_TAB: Record<string, number> = { "1000": 875, "625": 500, "375": 250, "457": 400, "228.5": 200, "228": 200 };
+
+export interface UnitStrength {
+  /** mg of the dosed ingredient in one unit; null when it can't be known from the name */
+  mg: number | null;
+  hint: string;
+}
+
+/**
+ * The strength of one tablet / capsule / sachet / suppository of the dosed ingredient, from the product's name
+ * (the strength the pharmacist picked by opening this product). A combination: the right ingredient only
+ * (amoxicillin of «augmentin 1 gm» = 875; trimethoprim of «800/160»), nothing for any other combination.
+ */
+export function unitStrength(strength: string | null | undefined, ingredient: string | null | undefined): UnitStrength {
+  const ing = String(ingredient ?? "").toLowerCase();
+  const combo = /\+|\band\b|\//.test(ing.replace(/\s+/g, " "));
+  const m = /^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?mg$/.exec(String(strength ?? ""));
+  if (!m) return { mg: null, hint: "" };
+  const a = Number(m[1]);
+  const b = m[2] ? Number(m[2]) : null;
+  if (!combo) return b === null && a > 0 ? { mg: a, hint: `${String(a)} مجم في الوحدة، من اسم الصنف` } : { mg: null, hint: "" };
+  if (/amox[iy]cill?in/.test(ing) && /clavul/.test(ing)) {
+    const amox = b !== null ? a : AMOX_CLAV_TAB[String(a)];
+    return amox ? { mg: amox, hint: `الأموكسيسيلين بس: ${String(amox)} مجم في القرص، من اسم الصنف` } : { mg: null, hint: "" };
+  }
+  if (/sul(?:f|ph)amethoxazole/.test(ing) && /trimethoprim/.test(ing) && b !== null && Math.abs(a / b - 5) < 0.01) {
+    return { mg: b, hint: `التريميثوبريم بس: ${String(b)} مجم في القرص، من اسم الصنف` };
+  }
+  return { mg: null, hint: "" };
 }
