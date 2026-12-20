@@ -72,12 +72,13 @@ function dropsWarning(mgPerMl: number | null, name: string, rule: DoseRule): HTM
 export function isUnusualConcentration(mgPerMl: number | null, rule: Pick<DoseRule, "usualMgPerMl"> | null | undefined): boolean {
   const usual = Array.isArray(rule?.usualMgPerMl) ? rule!.usualMgPerMl : [];
   if (!usual.length || mgPerMl === null || !(mgPerMl > 0)) return false;
-  return !usual.some((u) => Math.abs(mgPerMl - u) / u <= 0.02);
+  // + a hair for the float (|1.02 − 1| / 1 = 0.020000000000000018)
+  return !usual.some((u) => Math.abs(mgPerMl - u) / u <= 0.02 + 1e-9);
 }
 function concWarning(mgPerMl: number | null, rule: DoseRule): HTMLElement | "" {
   if (!isUnusualConcentration(mgPerMl, rule)) return "";
   const usual = (rule.usualMgPerMl ?? []).map((u) => String(u)).join(" أو ");
-  return h("p", { class: "error conc-warn" }, `تنبيه: التركيز ده (${String(mgPerMl)} مجم في 1 مل) مش من التركيزات المعروفة لـ${rule.name} (${usual} مجم في 1 مل). اتأكد من العلبة قبل ما تدي الجرعة.`);
+  return h("p", { class: "error conc-warn" }, `تنبيه: التركيز ده (${String(mgPerMl)} مجم في 1 مل) مش من التركيزات المعروفة لـ${rule.name.replace(/\s*\([^)]*\)\s*$/, "")} (${usual} مجم في 1 مل). اتأكد من العلبة قبل ما تدي الجرعة.`);
 }
 
 export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElement {
@@ -162,8 +163,9 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
     const units = solid && unitMg ? unitsFor(res.mgPerDose, unitMg, solid.halves, o.maxMgPerDose) : null;
     const every = t.main.slice(rangeText(res.mgPerDose, "مجم").length).trim();
     out.replaceChildren(
-      dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
-      concWarning(c, rule),
+      // a strength this drug isn't sold in («epirizine 5mg/ml syrup»): «check the box» says it right; «ده نقط»
+      // on a syrup would not
+      isUnusualConcentration(c, rule) ? concWarning(c, rule) : dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
       h("p", { class: "auto-main" }, units && solid ? `${unitsText(units.units, solid.one)} ${every}` : t.main),
       units ? h("p", { class: "small" }, `= ${String(units.mg)} مجم للجرعة${units.units % 1 ? " (نص القرص: لو القرص بيتقسم)" : ""}.`) : "",
       solid && unitMg && !units ? h("p", { class: "fda-warn" }, `مفيش عدد ${solid.one === "قرص" ? "أقراص" : "وحدات"} من تركيز ${String(unitMg)} مجم بيطلع بالجرعة دي. اختار تركيز تاني أو الشراب.`) : "",

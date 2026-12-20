@@ -68,6 +68,8 @@ const tenth = (v: number) => Math.max(0.1, Math.round(v * 10) / 10);
 function ageText(months: number): string {
   if (months === 24) return "سنتين";
   if (months === 12) return "سنة";
+  // «through 11 years» = 143 months: «11 سنة», not «11.9 سنة»
+  if (months > 24 && months % 12 === 11) return `${Math.floor(months / 12)} سنة`;
   if (months < 24) return `${months} شهر`;
   return `${Math.round((months / 12) * 10) / 10} سنة`;
 }
