@@ -23,8 +23,12 @@ export const RX_MAX_ITEMS = 20;
  *  slow. `thinking`: ask for less thinking (the big model thinks a lot by default). */
 export const RX_MODELS: ReadonlyArray<{ model: string; thinking: boolean; timeoutMs: number }> = [
   { model: "gemini-flash-latest", thinking: true, timeoutMs: 70_000 },
+  // also read the handwritten one right (48 s); its own quota, for when the first is over its limit (429)
+  { model: "gemini-3.8-flash", thinking: true, timeoutMs: 70_000 },
   { model: "gemini-3.5-flash-lite", thinking: false, timeoutMs: 8_000 },
 ];
+/** kept for the last (fast) model, so a slow big model never leaves the reading with no answer */
+export const RX_FALLBACK_RESERVE_MS = 10_000;
 /** the whole reading, every model included: under the page's own 90 s wait, so the page always gets an answer */
 export const RX_TOTAL_MS = 80_000;
 /** less thinking = a much faster reply (a reading took 53–120 s with the default); the function retries without it
