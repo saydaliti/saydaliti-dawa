@@ -1211,3 +1211,7 @@ button.res:disabled {
   text-decoration: underline;
   cursor: pointer;
 }
+.conc-shown {
+  font-weight: 700;
+  padding: 4px 0;
+}

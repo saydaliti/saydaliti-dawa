@@ -2,8 +2,9 @@
 // Pick the use → type the weight or the age (or both) → «5 مل كل 8 ساعات (= 200 مجم)». DOM nodes + textContent only.
 import type { Drug } from "../core/catalog";
 import type { Resolved } from "../fda/match";
-import { doseConcentration } from "../fda/match";
-import { autoDose, optionFitsAge, rangeText, type AutoResult } from "./auto";
+import { doseConcentration, SOLID_FORMS, unitStrength } from "../fda/match";
+import { parsePack } from "../core/pack";
+import { autoDose, optionFitsAge, rangeText, unitsFor, unitsText, type AutoResult } from "./auto";
 import { MAX_AGE_MONTHS } from "./growth";
 import { ruleFor, type DoseOption, type DoseRule } from "./rules";
 
@@ -40,10 +41,15 @@ export function resultLines(res: Extract<AutoResult, { ok: true }>, option: Dose
   const mg = `${rangeText(res.mgPerDose, "مجم")} للجرعة · ${res.asNeeded ? "لحد " : ""}${rangeText(res.mgPerDay, "مجم")} في اليوم`;
   const main = res.mlMeasured ? `${rangeText(res.mlMeasured, "مل")} ${every}` : `${rangeText(res.mgPerDose, "مجم")} ${every}`;
   const notes: string[] = [];
-  if (res.mlPerDose && (res.mlPerDose[0] !== res.mlMeasured?.[0] || res.mlPerDose[1] !== res.mlMeasured?.[1])) notes.push(`بالظبط ${rangeText(res.mlPerDose, "مل")}، اتقرّبت لأقرب نص مل.`);
+  if (res.mlPerDose && (res.mlPerDose[0] !== res.mlMeasured?.[0] || res.mlPerDose[1] !== res.mlMeasured?.[1])) notes.push(`بالظبط ${rangeText(res.mlPerDose, "مل")}، اتقرّبت لأقرب ${res.measureStep === 0.1 ? "0.1 مل (شَرطة القطارة)" : "نص مل"}.`);
+  if (res.upTo) {
+    const dose = res.upTo.mlMeasured !== null ? `${String(res.upTo.mlMeasured)} مل (= ${String(res.upTo.mgPerDose)} مجم)` : `${String(res.upTo.mgPerDose)} مجم`;
+    notes.push(`لو الجرعة دي مش كفاية: ممكن تزيد لحد ${String(res.upTo.mgPerDay)} مجم في اليوم — ${dose} كل 12 ساعة.`);
+  }
   if (res.firstDay) notes.push(`أول يوم: ${res.firstDay.ml !== null ? `${String(res.firstDay.ml)} مل (= ${String(res.firstDay.mg)} مجم)` : `${String(res.firstDay.mg)} مجم`} مرة واحدة، وبعدها الجرعة دي.`);
   if (res.asNeeded) notes.push(`بحد أقصى ${res.times === 1 ? "مرة واحدة" : `${res.times} مرات`} في اليوم.`);
-  if (res.band) notes.push(`من جدول النشرة: ${res.band}${res.estimated ? " (بالسن)" : " (بالوزن)"}.`);
+  const by = { weight: " (بالوزن)", age: " (بالسن)", both: " (بالسن والوزن)", ageLower: " (بالسن — الوزن مش معروف، فاخترنا الجرعة الأقل)" } as const;
+  if (res.band) notes.push(`من جدول النشرة: ${res.band}${res.bandBy ? by[res.bandBy] : ""}.`);
   if (option.days) notes.push(`المدة في النشرة: ${option.days}.`);
   return { main, mg, notes };
 }
@@ -53,12 +59,25 @@ export function resultLines(res: Extract<AutoResult, { ok: true }>, option: Dose
  *  concentration (paracetamol ≥ 80 mg/ml) — gets a red line above the result and a dropper's 0.1 ml. A strong SYRUP
  *  (azithromycin 200/5 = 40, Augmentin ES = 120 mg/ml) is not drops. */
 export function isDropsRisk(mgPerMl: number | null, name: string, rule?: Pick<DoseRule, "dropsFromMgPerMl"> | null): boolean {
-  if (/\bdrops?\b|نقط/i.test(name)) return true;
+  if (/\b(?:drops?|dps)\b|نقط/i.test(name)) return true;
   return rule?.dropsFromMgPerMl !== undefined && mgPerMl !== null && mgPerMl >= rule.dropsFromMgPerMl;
 }
 function dropsWarning(mgPerMl: number | null, name: string, rule: DoseRule): HTMLElement | "" {
   if (!isDropsRisk(mgPerMl, name, rule)) return "";
   return h("p", { class: "error drops-warn" }, `تنبيه: ده نقط${mgPerMl ? ` (${String(mgPerMl)} مجم في 1 مل)` : ""}. النقط أقوى من الشراب بكتير — اتأكد من التركيز وقيس بالقطارة (0.1 مل) قبل ما تدي الجرعة.`);
+}
+
+/** A strength this drug isn't sold in (rules.usualMgPerMl): «epirizine 5mg/ml syrup» is most likely 5 mg/5 ml — the
+ *  dose would be a fifth. Within 2 % of a usual strength is fine. */
+export function isUnusualConcentration(mgPerMl: number | null, rule: Pick<DoseRule, "usualMgPerMl"> | null | undefined): boolean {
+  const usual = Array.isArray(rule?.usualMgPerMl) ? rule!.usualMgPerMl : [];
+  if (!usual.length || mgPerMl === null || !(mgPerMl > 0)) return false;
+  return !usual.some((u) => Math.abs(mgPerMl - u) / u <= 0.02);
+}
+function concWarning(mgPerMl: number | null, rule: DoseRule): HTMLElement | "" {
+  if (!isUnusualConcentration(mgPerMl, rule)) return "";
+  const usual = (rule.usualMgPerMl ?? []).map((u) => String(u)).join(" أو ");
+  return h("p", { class: "error conc-warn" }, `تنبيه: التركيز ده (${String(mgPerMl)} مجم في 1 مل) مش من التركيزات المعروفة لـ${rule.name} (${usual} مجم في 1 مل). اتأكد من العلبة قبل ما تدي الجرعة.`);
 }
 
 export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElement {
@@ -74,6 +93,12 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
   const dc = doseConcentration(`${d.nameEn ?? ""} ${d.nameAr ?? ""}`, d.ingredient);
   // a combination's concentration must be the rule's own ingredient
   const conc = (rule.component ?? null) === dc.component || (!rule.component && dc.component === null) ? dc.mgPerMl : null;
+  // a tablet / capsule / sachet / suppository: the strength of one unit, from the product the pharmacist opened
+  const pack = d.pack ?? parsePack(d.nameEn, d.nameAr);
+  const solid = pack ? SOLID_FORMS[pack.form] : undefined;
+  const us = solid ? unitStrength(pack?.strength, d.ingredient) : { mg: null, hint: "" };
+  const unitMg = us.mg;
+  const liquid = !solid && pack?.form !== "vial" && pack?.form !== "amp" && pack?.form !== "inf";
 
   const opt = h("select", { id: `${uid}-o` }, ...rule.options.map((o) => h("option", { value: o.id }, o.label))) as HTMLSelectElement;
   const timesSel = h("select", { id: `${uid}-t` }) as HTMLSelectElement;
@@ -81,6 +106,15 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
   const age = h("input", { id: `${uid}-a`, type: "number", inputmode: "decimal", min: "0", step: "any", dir: "ltr" });
   const ageUnit = h("select", { id: `${uid}-u`, "aria-label": "وحدة السن" }, h("option", { value: "y" }, "سنة"), h("option", { value: "m" }, "شهر")) as HTMLSelectElement;
   const concIn = h("input", { id: `${uid}-c`, type: "number", inputmode: "decimal", min: "0", step: "any", dir: "ltr", value: conc ? String(conc) : null });
+  // the concentration of the product the pharmacist opened is filled in by itself: shown to check, changed only on
+  // «غيّر» (Hady, Dec 20); typed only when the name doesn't say it
+  const concText = h("span", { class: "conc-val" });
+  const concEdit = h("button", { type: "button", class: "link-btn" }, "غيّر");
+  const concShown = h("div", { class: "conc-shown" }, concText, " ", concEdit);
+  const showConc = () => {
+    const c = num(concIn);
+    concText.textContent = c ? `${String(c)} مجم في 1 مل${c * 5 === Math.round(c * 5) ? ` (${String(Math.round(c * 5 * 100) / 100)} مجم في 5 مل)` : ""}` : "";
+  };
   const weightHint = h("small", { class: "muted" });
   const out = h("div", { class: "auto-out", role: "status", "aria-live": "polite" });
   const field = (id: string, label: string, ...c: Child[]) => h("label", { class: "calc-f", for: id }, h("span", {}, label), ...c);
@@ -115,22 +149,28 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
         return;
       }
     }
-    const res = autoDose({ rule, option: o, weightKg: w, ageMonths, mgPerMl: num(concIn), times: Number(timesSel.value) || o.times[0], fineMeasure: isDropsRisk(num(concIn), `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule) });
+    const res = autoDose({ rule, option: o, weightKg: w, ageMonths, mgPerMl: liquid ? num(concIn) : null, times: Number(timesSel.value) || o.times[0], fineMeasure: isDropsRisk(num(concIn), `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule) });
     if (!res.ok) {
       weightHint.textContent = "";
       out.replaceChildren(h("p", { class: "error" }, res.message));
       return;
     }
-    weightHint.textContent = res.estimated ? `وزن تقديري ${String(res.weightKg)} كجم — عدّله لو تعرف الوزن الفعلي` : "";
+    weightHint.textContent = res.estimated && res.usedWeight ? `وزن تقديري ${String(res.weightKg)} كجم — عدّله لو تعرف الوزن الفعلي` : "";
     const t = resultLines(res, o);
-    const c = num(concIn);
+    const c = liquid ? num(concIn) : null;
+    // a tablet / capsule: how many of this strength
+    const units = solid && unitMg ? unitsFor(res.mgPerDose, unitMg, solid.halves, o.maxMgPerDose) : null;
+    const every = t.main.slice(rangeText(res.mgPerDose, "مجم").length).trim();
     out.replaceChildren(
       dropsWarning(c, `${d.nameEn ?? ""} ${d.nameAr ?? ""}`, rule),
-      h("p", { class: "auto-main" }, t.main),
+      concWarning(c, rule),
+      h("p", { class: "auto-main" }, units && solid ? `${unitsText(units.units, solid.one)} ${every}` : t.main),
+      units ? h("p", { class: "small" }, `= ${String(units.mg)} مجم للجرعة${units.units % 1 ? " (نص القرص: لو القرص بيتقسم)" : ""}.`) : "",
+      solid && unitMg && !units ? h("p", { class: "fda-warn" }, `مفيش عدد ${solid.one === "قرص" ? "أقراص" : "وحدات"} من تركيز ${String(unitMg)} مجم بيطلع بالجرعة دي. اختار تركيز تاني أو الشراب.`) : "",
       h("p", { class: "auto-mg" }, t.mg),
-      res.estimated ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",
+      res.estimated && res.usedWeight && res.bandBy !== "ageLower" ? h("p", { class: "fda-warn small" }, `الحساب على وزن تقديري (${String(res.weightKg)} كجم) من السن، أقل وزن متوسط بين الولاد والبنات. الوزن الفعلي أدق.`) : "",
       res.capped ? h("p", { class: "fda-warn" }, "الجرعة اتقصّت عند الحد الأقصى اللي في المصادر.") : "",
-      !res.mlMeasured ? h("p", { class: "muted small" }, "اكتب التركيز عشان تطلع بالمل.") : "",
+      liquid && !res.mlMeasured ? h("p", { class: "muted small" }, "اكتب التركيز عشان تطلع بالمل.") : "",
       ageMonths === null ? h("p", { class: "muted small" }, "اكتب السن كمان عشان نتأكد إن الجرعة دي مسموحة للسن.") : "",
       ...t.notes.map((n) => h("p", { class: "small" }, n)),
       o.note ? h("p", { class: "small muted" }, o.note) : ""
@@ -141,6 +181,7 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
     update();
   });
   for (const el of [timesSel, weight, age, ageUnit, concIn]) el.addEventListener("input", update);
+  concIn.addEventListener("input", showConc);
 
   // where each number comes from: the label file's sentence(s), then the other official pages (links)
   const srcBody = h("div", {});
@@ -183,11 +224,25 @@ export function autoCalculator(d: Drug, r: Resolved, drafts = false): HTMLElemen
       field(`${uid}-t`, "عدد المرات", timesSel),
       field(`${uid}-w`, "الوزن (كجم)", weight, weightHint),
       h("div", { class: "calc-f" }, h("label", { for: `${uid}-a` }, "السن"), h("div", { class: "age-row" }, age, ageUnit), h("small", { class: "muted" }, `لحد ${MAX_AGE_MONTHS / 12} سنة`)),
-      field(`${uid}-c`, `التركيز (مجم في 1 مل)${rule.component ? ` — ${rule.component}` : ""}`, concIn, h("small", { class: "muted" }, conc ? dc.hint : rule.component ? `اكتب تركيز ${rule.component} بس` : "للشراب والنقط"))
+      solid
+        ? h("div", { class: "calc-f" }, h("span", {}, `التركيز${rule.component ? ` — ${rule.component}` : ""}`), h("div", { class: "conc-shown" }, unitMg ? `${String(unitMg)} مجم في ال${solid.one}` : "مش مكتوب في اسم الصنف"), h("small", { class: "muted" }, unitMg ? us.hint : "النتيجة بالمجم"))
+        : liquid
+          ? field(`${uid}-c`, `التركيز${rule.component ? ` — ${rule.component}` : ""}`, conc ? concShown : "", concIn, h("small", { class: "muted" }, conc ? dc.hint : rule.component ? `اكتب تركيز ${rule.component} بس (مجم في 1 مل)` : "اكتبه بالمجم في 1 مل"))
+          : ""
     ),
     out,
     quote
   );
+  // filled from the name: shown as text, the box only after «غيّر»
+  if (conc) {
+    concIn.hidden = true;
+    showConc();
+    concEdit.addEventListener("click", () => {
+      concIn.hidden = false;
+      concShown.hidden = true;
+      concIn.focus();
+    });
+  }
   fillTimes();
   setQuote();
   update();

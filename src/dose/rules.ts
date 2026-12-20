@@ -1,5 +1,6 @@
 // دليل الدواء — جدول قواعد الجرعة التلقائية (قرارات هادي 20-12-2026): الدفعة الأولى المضادات الحيوية للأطفال،
-// والتانية خافض الحرارة والمسكن (باراسيتامول بجدول النشرة، إيبوبروفين بالكيلو).
+// والتانية خافض الحرارة والمسكن (باراسيتامول بجدول النشرة، إيبوبروفين بالكيلو)، والتالتة مضادات الحساسية (جرعة ثابتة
+// بالسن، واللوراتادين بالسن والوزن).
 // Sources, in this order: (1) the FDA label file the site already carries (public/fda/l/<label>.json) — `quote` /
 // `limitQuote` are its own sentences, word for word (tests/dawa-dosing.test.ts checks they are in the file);
 // (2) other OFFICIAL pages only (a full FDA label PDF, the UK SmPC on medicines.org.uk) in `sources`, with the link,
@@ -32,6 +33,9 @@ export interface DoseBand {
   /** up to, not including */
   maxAgeMonths: number;
   mg: number;
+  /** a starting dose that may be raised (cetirizine 2.5 mg once a day «can be increased to a maximum dose of 5 mg per
+   *  day»): the most mg in a day, given as two doses 12 hours apart */
+  upToMgPerDay?: number;
   /** Arabic, for the result line («2–3 سنين / 11–16 كجم») */
   label: string;
 }
@@ -44,6 +48,10 @@ export interface DoseOption {
   mgPerKg?: readonly [number, number];
   /** a fixed dose in mg by weight (first) or age, as the paracetamol labels give it; mgPerKg is not used then */
   table?: readonly DoseBand[];
+  /** how a chart row is chosen: «weightOrAge» (default — the weight when typed, otherwise the age: paracetamol),
+   *  «age» (the age only: antihistamines; the weight plays no part), «both» (the age AND the weight: loratadine 6–11
+   *  years ≤ 30 kg 5 mg, > 30 kg 10 mg — with no weight typed the LOWER dose of that age is taken) */
+  match?: "weightOrAge" | "age" | "both";
   /** «every 4–6 hours as needed»: the hours between doses (low–high), instead of 24 ÷ times */
   everyHours?: readonly [number, number];
   /** with everyHours: the most doses in 24 hours (`times` is then [this]) */
@@ -95,6 +103,9 @@ export interface DoseRule {
   adultKg: number | null;
   /** a concentration this high is the drops of this drug, not its syrup (paracetamol drops 100 mg/ml vs syrup ≤ 50) */
   dropsFromMgPerMl?: number;
+  /** the strengths this drug is sold in (mg per ml): any other is flagged «اتأكد من العلبة» (a catalog name like
+   *  «epirizine 5mg/ml syrup» that should read 5 mg/5 ml would otherwise give a fifth of the dose) */
+  usualMgPerMl?: readonly number[];
   /** sources for the rule-wide numbers (adult weight, ages) when not in the label file */
   sources?: readonly WebSource[];
   options: readonly DoseOption[];
@@ -719,6 +730,175 @@ export const DOSE_RULES: readonly DoseRule[] = [
     reviewed: true,
     reviewedBy: "د. هادي (صيدلي)",
     reviewedAt: "2026-12-20",
+  },
+  // ---------------- الدفعة التالتة: مضادات الحساسية (قرار هادي 20-12-2026: أقل سن = البريطانية لأنها الأحوط،
+  // الفيكسوفينادين من FDA بس، الروباتادين والكيتوتيفين اتأجلوا). جرعة ثابتة بالسن، مش بالكيلو.
+  {
+    key: "cetirizine",
+    label: "cetirizine.oral-liquid",
+    name: "سيتريزين (شراب أو نقط)",
+    minAgeMonths: 24,
+    maxAgeMonths: 143,
+    adultKg: null,
+    dropsFromMgPerMl: 5,
+    usualMgPerMl: [1, 10],
+    sources: [
+      { org: "UK SmPC", title: "Cetirizine dihydrochloride 1 mg/ml oral solution", url: "https://www.medicines.org.uk/emc/product/6752/smpc", revised: "emc (اتشافت 20-12-2026)", quote: "indicated in adults and children aged 2 years and above", gives: "البريطانية: من سنتين (FDA بروشتة من 6 شهور) — أخدنا الأحوط" },
+    ],
+    options: [
+      {
+        id: "allergy",
+        label: "حساسية (أنف أو أرتيكاريا) — جدول بالسن",
+        per: "dose",
+        times: [1],
+        match: "age",
+        table: [
+          { minKg: 0, maxKg: 150, minAgeMonths: 24, maxAgeMonths: 72, mg: 2.5, upToMgPerDay: 5, label: "2–5 سنين" },
+          { minKg: 0, maxKg: 150, minAgeMonths: 72, maxAgeMonths: 144, mg: 5, upToMgPerDay: 10, label: "6–11 سنة" },
+        ],
+        note: "بنبدأ بالجرعة الأقل مرة في اليوم (FDA)، ولو محتاج تزيد لحد الحد اليومي على مرتين كل 12 ساعة (البريطانية). تحت سنتين: ارجع للطبيب.",
+        quote: "The recommended initial dose of Cetirizine Hydrochloride Oral Solution, USP 1 mg/mL in children aged 2 to 5 years is 2.5 mg (2.5 mL) once daily.",
+        limitQuote: "The dosage in this age group can be increased to a maximum dose of 5 mg per day given as 5 mL once a day, or 2.5 mL given every 12 hours.",
+        sources: [
+          { org: "FDA", title: "Children's ZYRTEC Allergy (cetirizine HCl oral solution 1 mg/ml)", url: "https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/022155Orig1s031lbl.pdf", revised: "2026 (NDA 022155 s031)", quote: "5 mL or 10 mL once daily depending upon severity of symptoms", gives: "FDA: من 6 سنين 5 أو 10 مل مرة في اليوم (لحد 10 مجم)" },
+          { org: "UK SmPC", title: "Cetirizine Dihydrochloride 1mg/ml Oral Solution", url: "https://www.medicines.org.uk/emc/product/100355/smpc", revised: "emc (اتشافت 20-12-2026)", quote: "Children aged from 2 to 6 years: 2.5 mg twice daily", gives: "البريطانية: 2–6 سنين 2.5 مجم مرتين (5 مجم في اليوم)" },
+          { org: "UK SmPC", title: "Benadryl Allergy Children's 1mg/ml Oral Solution", url: "https://www.medicines.org.uk/emc/product/3217/smpc", revised: "emc 07 Oct 2025", quote: "Children aged from 6 to 12 years: 5 mg twice daily", gives: "البريطانية: 6–12 سنة 5 مجم مرتين (10 مجم في اليوم)" },
+        ],
+      },
+    ],
+    reviewed: false,
+    reviewedBy: null,
+    reviewedAt: null,
+  },
+  {
+    key: "levocetirizine",
+    label: "levocetirizine.oral-liquid",
+    name: "ليفوسيتريزين (شراب أو نقط)",
+    minAgeMonths: 24,
+    maxAgeMonths: 143,
+    adultKg: null,
+    dropsFromMgPerMl: 2.5,
+    usualMgPerMl: [0.5, 5],
+    sources: [
+      { org: "UK SmPC", title: "Xyzal 0.5 mg/ml oral solution", url: "https://www.medicines.org.uk/emc/product/348/smpc", revised: "emc 15 Jul 2022", quote: "urticaria in adults and children aged 2 years and above", gives: "البريطانية: من سنتين (FDA من 6 شهور) — أخدنا الأحوط" },
+    ],
+    options: [
+      {
+        id: "allergy",
+        label: "حساسية (أنف أو أرتيكاريا) — جدول بالسن، بالليل",
+        per: "dose",
+        times: [1],
+        match: "age",
+        table: [
+          { minKg: 0, maxKg: 150, minAgeMonths: 24, maxAgeMonths: 72, mg: 1.25, label: "2–5 سنين" },
+          { minKg: 0, maxKg: 150, minAgeMonths: 72, maxAgeMonths: 144, mg: 2.5, label: "6–11 سنة" },
+        ],
+        note: "مرة واحدة بالليل، وFDA بتقول الجرعة دي ما تتعداش. البريطانية بتدي أكتر (2–6 سنين 1.25 مرتين، 6–12 سنة 5 مجم) — أخدنا الأقل. تحت سنتين: ارجع للطبيب.",
+        quote: "Children 6 months to 5 years of age: 1.25 mg (1/2 teaspoon oral solution) (2.5 mL) once daily in the evening",
+        limitQuote: "The 2.5 mg dose should not be exceeded because the systemic exposure with 5 mg is approximately twice that of adults",
+        sources: [
+          { org: "UK SmPC", title: "Xyzal 0.5 mg/ml oral solution", url: "https://www.medicines.org.uk/emc/product/348/smpc", revised: "emc 15 Jul 2022", quote: "2.5 mg to be administered in 2 intakes of 1.25 mg", gives: "البريطانية: 2–6 سنين 2.5 مجم في اليوم على مرتين، و6–12 سنة 5 مجم (أكتر من FDA)" },
+        ],
+      },
+    ],
+    reviewed: false,
+    reviewedBy: null,
+    reviewedAt: null,
+  },
+  {
+    key: "loratadine",
+    label: "loratadine.oral-liquid",
+    name: "لوراتادين (شراب)",
+    minAgeMonths: 24,
+    maxAgeMonths: 143,
+    adultKg: null,
+    usualMgPerMl: [1],
+    options: [
+      {
+        id: "allergy",
+        label: "حساسية (أنف أو أرتيكاريا) — بالسن والوزن",
+        per: "dose",
+        times: [1],
+        match: "both",
+        table: [
+          { minKg: 0, maxKg: 150, minAgeMonths: 24, maxAgeMonths: 72, mg: 5, label: "2–5 سنين" },
+          { minKg: 0, maxKg: 30.01, minAgeMonths: 72, maxAgeMonths: 144, mg: 5, label: "6–11 سنة / 30 كجم أو أقل" },
+          { minKg: 30.01, maxKg: 150, minAgeMonths: 72, maxAgeMonths: 144, mg: 10, label: "6–11 سنة / أكتر من 30 كجم" },
+        ],
+        note: "مرة في اليوم. من 6 لـ 11 سنة الجرعة بالوزن (البريطانية): لو الوزن مش معروف بناخد الأقل (5 مجم). تحت سنتين: ارجع للطبيب.",
+        quote: "children 2 to under 6 years of age: 5 mL daily; do not take more than 5 mL in 24 hours",
+        limitQuote: "adults and children 6 years and over: 10 mL daily; do not take more than 10 mL in 24 hours",
+        sources: [
+          { org: "UK SmPC", title: "Loratadine 5 mg/5 ml Syrup", url: "https://www.medicines.org.uk/emc/product/4567/smpc", revised: "emc 02 Aug 2023", quote: "Body weight 30kg or less: 5ml (5mg) of the syrup once daily.", gives: "البريطانية: 2–12 سنة بالوزن — 30 كجم أو أقل 5 مجم" },
+          { org: "UK SmPC", title: "Loratadine 5 mg/5 ml Syrup", url: "https://www.medicines.org.uk/emc/product/4567/smpc", revised: "emc 02 Aug 2023", quote: "Body weight more than 30kg: 10ml (10mg) of the syrup once daily", gives: "البريطانية: أكتر من 30 كجم 10 مجم" },
+        ],
+      },
+    ],
+    reviewed: false,
+    reviewedBy: null,
+    reviewedAt: null,
+  },
+  {
+    key: "desloratadine",
+    label: "desloratadine.oral-liquid",
+    name: "ديسلوراتادين (شراب)",
+    minAgeMonths: 12,
+    maxAgeMonths: 143,
+    adultKg: null,
+    usualMgPerMl: [0.5],
+    sources: [
+      { org: "UK SmPC", title: "NeoClarityn Oral Solution", url: "https://www.medicines.org.uk/emc/medicine/21616/spc", revised: "emc (اتشافت 20-12-2026)", quote: "in children below the age of 1 year have not been established", gives: "البريطانية: من سنة (FDA من 6 شهور) — أخدنا الأحوط" },
+    ],
+    options: [
+      {
+        id: "allergy",
+        label: "حساسية (أنف أو أرتيكاريا) — جدول بالسن",
+        per: "dose",
+        times: [1],
+        match: "age",
+        table: [
+          { minKg: 0, maxKg: 150, minAgeMonths: 12, maxAgeMonths: 72, mg: 1.25, label: "1–5 سنين" },
+          { minKg: 0, maxKg: 150, minAgeMonths: 72, maxAgeMonths: 144, mg: 2.5, label: "6–11 سنة" },
+        ],
+        note: "مرة في اليوم. المصدرين متفقين على الجرعة. تحت سنة: ارجع للطبيب.",
+        quote: "The recommended dose of CLARINEX Oral Solution is ½ teaspoonful (1.25 mg in 2.5 mL) once daily.",
+        limitQuote: "The recommended dose of CLARINEX Oral Solution is 1 teaspoonful (2.5 mg in 5 mL) once daily.",
+        sources: [
+          { org: "UK SmPC", title: "Neoclarityn 0.5 mg/ml oral solution", url: "https://www.medicines.org.uk/emc/product/6510/smpc", revised: "emc 17 Mar 2021", quote: "Children 1 through 5 years of age: 2.5 ml (1.25 mg)", gives: "البريطانية: 1–5 سنين 1.25 مجم، و6–11 سنة 2.5 مجم مرة في اليوم" },
+        ],
+      },
+    ],
+    reviewed: false,
+    reviewedBy: null,
+    reviewedAt: null,
+  },
+  {
+    key: "fexofenadine",
+    label: "fexofenadine.oral-liquid",
+    name: "فيكسوفينادين (شراب)",
+    minAgeMonths: 24,
+    maxAgeMonths: 143,
+    adultKg: null,
+    usualMgPerMl: [6],
+    options: [
+      {
+        id: "allergy",
+        label: "حساسية — كل 12 ساعة",
+        per: "dose",
+        times: [2],
+        match: "age",
+        maxMgPerDay: 60,
+        table: [{ minKg: 0, maxKg: 150, minAgeMonths: 24, maxAgeMonths: 144, mg: 30, label: "2–11 سنة" }],
+        note: "مصدر واحد (FDA، من غير روشتة): النشرة البريطانية مالهاش شراب أطفال. تحت سنتين: ارجع للطبيب.",
+        quote: "children 2 to under 12 years of age take 5 mL every 12 hours; do not take more than 10 mL in 24 hours",
+        sources: [
+          { org: "FDA", title: "CHILDRENS ALLERGY fexofenadine HCl suspension (CVS)", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ab89e0a-d5aa-481b-8793-c940a27ebeb2", revised: "DailyMed (اتشافت 20-12-2026)", quote: "ORAL SUSPENSION 30 mg/5mL", gives: "التركيز اللي الجرعة معمولة عليه: 30 مجم في 5 مل" },
+        ],
+      },
+    ],
+    reviewed: false,
+    reviewedBy: null,
+    reviewedAt: null,
   },
 ];
 
