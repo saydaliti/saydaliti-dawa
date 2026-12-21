@@ -19,7 +19,8 @@ export const CSP = [
   // blob: = the preview of the prescription photo, on the phone only
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  // the only outside address: the prescription-reading function (only when the user sends a photo)
+  // the only outside address: the Edge Functions (prescription reading, only when the user sends a photo; dawa-ping,
+  // one anonymous «opened today» per device)
   `connect-src 'self' ${SUPABASE_URL}`,
   "worker-src 'self'",
   "manifest-src 'self'",
