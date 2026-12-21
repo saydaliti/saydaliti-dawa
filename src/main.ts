@@ -13,6 +13,7 @@ import { shrinkImage, type ShrunkImage } from "./rx/image";
 import { cairoDate } from "./rx-rules";
 import { currentCode, forgetCode, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
 import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
+import { pingDevice } from "./core/ping";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
@@ -1108,9 +1109,12 @@ installBtn.addEventListener("click", async () => {
 });
 window.addEventListener("appinstalled", () => {
   installBtn.hidden = true;
+  void pingDevice(true);
 });
 function hideIfInstalled(): void {
-  if (runsInstalled()) installBtn.hidden = true;
+  if (!runsInstalled()) return;
+  installBtn.hidden = true;
+  void pingDevice(true); // counted as installed once (the developer app's «دليل الدواء» tab)
 }
 hideIfInstalled();
 // the display mode can switch after load (Chrome moves the page into the installed window)
@@ -1128,3 +1132,5 @@ renderStatus();
 renderResults();
 startWorker();
 route();
+// one anonymous «opened today» per device (src/core/ping.ts); an installed open was already sent above
+if (!runsInstalled()) void pingDevice(false);
