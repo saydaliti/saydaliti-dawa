@@ -14,6 +14,7 @@ import { cairoDate } from "./rx-rules";
 import { currentCode, forgetCode, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
 import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 import { pingDevice } from "./core/ping";
+import { cardButton } from "./card/view";
 import { markSeen, seenVersion } from "./core/seen";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
@@ -454,7 +455,7 @@ function renderDetail(): void {
       title,
       h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
       priceMoves(m.moves),
-      h("div", { class: "row card-acts" }, imagesLink(d), addToIxButton(d)),
+      h("div", { class: "row card-acts" }, imagesLink(d), addToIxButton(d), cardButton(d)),
       facts,
       tabs
     )
