@@ -568,6 +568,97 @@ body.in-rx .filters {
 .price-line .old {
   color: var(--muted);
 }
+/* ---------------- «حركة الأسعار»: the card's block + the list page (#pc) ---------------- */
+.moves {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.moves-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+.moves h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.moves p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.moves ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.moves li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 4px 0;
+}
+.moves li + li {
+  border-top: 1px solid var(--line);
+}
+.moves .chg {
+  font-size: 0.88rem;
+}
+.moves small,
+.pc-group h2 small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.pcbox {
+  display: none;
+}
+body.in-pc .pcbox {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  min-width: 0;
+}
+body.in-pc .layout,
+body.in-pc .layout.split {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+body.in-pc .results,
+body.in-pc .detail,
+body.in-pc .filters,
+body.in-pc .status:not(.error) {
+  display: none;
+}
+.pc-group h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.3em;
+  margin: 16px 2px 6px;
+  font-size: 1rem;
+}
+.pc-group h2 small {
+  flex-basis: 100%;
+}
+.was-now {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.was-now .old {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.pcbox .chg {
+  font-size: 0.8rem;
+}
 .facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

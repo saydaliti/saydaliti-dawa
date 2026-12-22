@@ -45,6 +45,28 @@ export interface FinderData {
   attribution: Attribution;
   columns: string[];
   rows: unknown[][];
+  /** «حركة الأسعار» (scripts/price_history.cjs); a data file without it still works */
+  history?: unknown;
+}
+
+/** One price change on record. `from` null = `day` is the day a price list recorded it; else it is between the two. */
+export interface PriceStep {
+  old: number;
+  now: number;
+  day: string;
+  from: string | null;
+}
+
+/** «حركة السعر» of one drug, newest step first. */
+export interface PriceMoves {
+  steps: PriceStep[];
+  /** old price on record, no step with a time: it changed before this day; null = its time is not known */
+  before: string | null;
+}
+
+export interface PriceChange {
+  drug: Drug;
+  step: PriceStep;
 }
 
 /** One drug as the screens get it (plain data: crosses the worker boundary). */
@@ -116,6 +138,9 @@ export function priceChange(oldPrice: number | null, price: number | null): numb
   return Math.round(((price - oldPrice) / oldPrice) * 1000) / 10;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+
 export class Catalog {
   readonly version: string;
   readonly attribution: Attribution;
@@ -129,6 +154,11 @@ export class Catalog {
    *  prescription (not at start-up: most visits never read one) */
   private names: Array<{ word: string; loose: string; popular: boolean }> | null = null;
   private byName = new Map<string, Entry[]>();
+  /** «حركة الأسعار»: each drug's steps (oldest first), the drugs whose time of change is not known */
+  private readonly steps = new Map<string, PriceStep[]>();
+  private readonly unsure = new Set<string>();
+  private pricesBefore: string | null = null;
+  private latest: PriceChange[] | null = null;
   private hayAll = "";
   private looseAll = "";
   private hayStart: number[] = [];
@@ -232,8 +262,55 @@ export class Catalog {
       off += e.hay.length + 1;
       loff += e.loose.length + 1;
     }
+    this.readHistory(data.history);
     this.hayAll = hay.join("\u0001");
     this.looseAll = loose.join("\u0001");
+  }
+
+  /** A broken line is skipped; a drug's steps count only when the last one ends at the price on screen. */
+  private readHistory(h: unknown): void {
+    const x = h as { before?: unknown; events?: unknown; unsure?: unknown } | null | undefined;
+    if (!x || typeof x !== "object") return;
+    this.pricesBefore = day(x.before);
+    for (const id of Array.isArray(x.unsure) ? x.unsure : []) this.unsure.add(String(id));
+    for (const e of Array.isArray(x.events) ? x.events : []) {
+      if (!Array.isArray(e)) continue;
+      const step = { old: pos(e[1]), now: pos(e[2]), day: day(e[3]), from: day(e[4]) };
+      if (step.old === null || step.now === null || step.old === step.now || !step.day) continue;
+      if (this.byId.has(String(e[0]))) push(this.steps, String(e[0]), step as PriceStep);
+    }
+    for (const [id, list] of this.steps) {
+      const d = (this.byId.get(id) as Entry).d;
+      const last = list[list.length - 1];
+      if (last.now === d.price && last.old === d.oldPrice) continue;
+      this.steps.delete(id);
+      this.unsure.add(id);
+    }
+  }
+
+  /** «حركة السعر» of a drug; null when no old price is on record. */
+  moves(id: unknown): PriceMoves | null {
+    const d = this.byId.get(String(id ?? ""))?.d;
+    if (!d || d.change === null) return null;
+    const steps = (this.steps.get(d.id) ?? []).slice().reverse();
+    return { steps, before: steps.length || this.unsure.has(d.id) ? null : this.pricesBefore };
+  }
+
+  /**
+   * «آخر تغييرات الأسعار»: each drug's last step, the newest first, then the most popular. Steps older than
+   * `before` (the first release we can compare) are not «latest»: they stay on the drug's card only.
+   */
+  changes(limit: unknown = SEARCH_LIMIT): { total: number; items: PriceChange[] } {
+    if (!this.latest) {
+      const all: PriceChange[] = [];
+      for (const [id, list] of this.steps) {
+        const step = list[list.length - 1];
+        if (!this.pricesBefore || step.day > this.pricesBefore) all.push({ drug: (this.byId.get(id) as Entry).d, step });
+      }
+      this.latest = all.sort((a, b) => (a.step.day < b.step.day ? 1 : a.step.day > b.step.day ? -1 : a.drug.rank - b.drug.rank));
+    }
+    const n = Math.max(1, Math.min(5000, Math.floor(Number(limit) || SEARCH_LIMIT)));
+    return { total: this.latest.length, items: this.latest.slice(0, n) };
   }
 
   /** Entries whose text holds `needle` (exact) or whose loose text holds ` looseNeedle`, in rank order. */

@@ -1,11 +1,11 @@
 // دليل الدواء — the page. Everything is built with DOM nodes and textContent (no HTML from data), no inline styles
-// (CSP). Addresses: «#q=…» (a search, replaced while typing) and «#d=<id>» (a drug card, a new history step, so the
+// (CSP). Addresses: «#q=…» (a search, replaced while typing), «#pc» (the latest price changes) and «#d=<id>» (a drug card, a new history step, so the
 // phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
 import "./styles.css";
-import type { Attribution, Drug, RxLine, SearchField, SimilarGroup } from "./core/catalog";
+import type { Attribution, Drug, PriceChange, PriceMoves, PriceStep, RxLine, SearchField, SimilarGroup } from "./core/catalog";
 import { plusBreaks, svgIcon } from "./icons";
 import { versionDate } from "./core/data";
-import { changeText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
+import { changeText, diffText, monthText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
 import { formLabel, packText } from "./core/pack";
 import type { FromWorker, ToWorker } from "./messages";
 import { readPrescription, RxError } from "./rx/api";
@@ -69,6 +69,8 @@ const state = {
     results: [] as Drug[],
     searched: "",
   },
+  /** «آخر تغييرات الأسعار» (#pc); y = where the list was left when a drug was opened from it */
+  pc: { items: null as PriceChange[] | null, total: 0, limit: PAGE, y: 0 },
   rx: {
     phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
     image: null as ShrunkImage | null,
@@ -153,6 +155,10 @@ function onWorker(m: FromWorker): void {
     const kept = state.ix.ids.filter((id) => state.ix.drugs.has(id));
     if (kept.length !== state.ix.ids.length) setIxIds(kept, false);
     else renderIx();
+  } else if (m.type === "changes") {
+    state.pc.items = Array.isArray(m.items) ? m.items : [];
+    state.pc.total = Number(m.total) || 0;
+    renderPc();
   } else if (m.type === "rx") {
     if (m.seq !== lastRxSeq) return;
     state.rx.lines = Array.isArray(m.lines) ? m.lines : [];
@@ -196,7 +202,8 @@ const resultsBox = h("section", { class: "results", "aria-label": "نتائج ا
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
 const ixBox = h("section", { class: "ixbox", "aria-label": "فحص التداخلات" });
-const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox, ixBox);
+const pcBox = h("section", { class: "pcbox", "aria-label": "آخر تغييرات الأسعار" });
+const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox, ixBox, pcBox);
 const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "rx-file", tabindex: -1, "aria-hidden": "true" });
 const footerData = h("div", { class: "data-note" });
 const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, svgIcon("swap", 16), "فحص التداخلات");
@@ -333,7 +340,7 @@ function renderResults(): void {
   resultsBox.replaceChildren(h("div", { class: "list-box" }, ...state.results.map((d) => resultRow(d, current))), more ?? "");
 }
 
-// the two tools: «فحص التداخلات» (a page) and «اقرأ روشتة» (the camera / a photo)
+// the tools: «فحص التداخلات» (a page), «اقرأ روشتة» (the camera / a photo) and «آخر تغييرات الأسعار» (a page)
 function toolCards(): HTMLElement {
   const rx = h(
     "button",
@@ -348,7 +355,13 @@ function toolCards(): HTMLElement {
     h("span", { class: "tool-ic" }, svgIcon("swap", 26)),
     h("span", { class: "tool-t" }, h("b", {}, "فحص التداخلات الدوائية"), h("small", {}, "ضيف أدوية الروشتة وشوف اللي بينها"))
   );
-  return h("div", { class: "tool-cards" }, ix, rx);
+  const pc = h(
+    "a",
+    { class: "tool-card", href: "#pc" },
+    h("span", { class: "tool-ic" }, svgIcon("trend", 26)),
+    h("span", { class: "tool-t" }, h("b", {}, "آخر تغييرات الأسعار"), h("small", {}, "السعر كان كام وبقى كام"))
+  );
+  return h("div", { class: "tool-cards" }, ix, rx, pc);
 }
 
 function featureStrip(): HTMLElement {
@@ -405,7 +418,8 @@ function renderDetail(): void {
   if (box) fact("العلبة", box);
   const unit = d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "";
   if (unit) fact("سعر الوحدة", unit);
-  if (d.priceDate) fact("تاريخ السعر", dateEl(d.priceDate));
+  // a dated step already says it in «حركة السعر»
+  if (d.priceDate && !m.moves?.steps.length) fact("تاريخ السعر", dateEl(d.priceDate));
   const terms = m.alternatives.terms;
   if (terms.length) fact("الاستخدام", h("span", { class: "terms" }, ...terms.map((t) => h("span", { class: "term", dir: t.arabic ? "rtl" : "ltr" }, t.label))), true);
 
@@ -423,11 +437,75 @@ function renderDetail(): void {
       backButton(),
       title,
       h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
+      priceMoves(m.moves),
       h("div", { class: "row card-acts" }, imagesLink(d), addToIxButton(d)),
       facts,
       tabs
     )
   );
+}
+
+// ---------------------------------------------------------------- «حركة الأسعار»
+/** When a step happened, as far as we know: the day a price list recorded it, or the two days it is between. */
+function stepWhen(s: PriceStep): Child[] {
+  return s.from ? ["بين ", dateEl(s.from), " و", dateEl(s.day)] : ["اتسجل ", dateEl(s.day)];
+}
+
+/** the card's block: each change on record with its difference and its time; an old price alone says what is known */
+function priceMoves(m: PriceMoves | null): HTMLElement | null {
+  if (!m) return null;
+  const all = h("a", { href: "#pc" }, "آخر تغييرات الأسعار");
+  const body = m.steps.length
+    ? h("ul", {}, ...m.steps.map((s) => h("li", {}, h("span", {}, "كان ", h("b", {}, priceText(s.old)), " وبقى ", h("b", {}, priceText(s.now)), h("span", { class: `chg ${s.now > s.old ? "up" : "down"}` }, ` (${diffText(s.old, s.now)})`)), h("small", {}, ...stepWhen(s)))))
+    : h("p", {}, ...(m.before ? ["السعر اتغيّر قبل ", dateEl(m.before)] : ["تاريخ تغيير السعر مش مؤكد"]));
+  return h("section", { class: "moves", "aria-label": "حركة السعر" }, h("div", { class: "moves-h" }, h("h3", {}, "حركة السعر"), all), body);
+}
+
+function changeRow(c: PriceChange): HTMLElement {
+  const d = c.drug;
+  return h(
+    "a",
+    { class: "res", href: `#d=${encodeURIComponent(d.id)}` },
+    h("span", { class: "res-main" }, drugName(d), c.step.from ? null : h("span", { class: "meta" }, ...stepWhen(c.step))),
+    h(
+      "span",
+      { class: "res-price" },
+      h("span", { class: "was-now" }, h("s", { class: "old", title: "السعر القديم" }, priceText(c.step.old)), h("b", {}, priceText(c.step.now))),
+      h("span", { class: `chg ${c.step.now > c.step.old ? "up" : "down"}` }, `${diffText(c.step.old, c.step.now)} `, h("bdi", { dir: "ltr" }, changeText(d.change)))
+    )
+  );
+}
+
+function renderPc(): void {
+  const p = state.pc;
+  const parts: Child[] = [h("h1", { class: "rx-title" }, "آخر تغييرات الأسعار")];
+  if (!p.items) {
+    pcBox.replaceChildren(...(parts as Node[]), h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز القايمة…"));
+    return;
+  }
+  parts.push(h("p", { class: "fda-note", role: "note" }, "التاريخ هو يوم ما قوايم الأسعار سجّلت التغيير، مش تاريخ قرار رسمي. راجع السعر على العلبة."));
+  if (!p.items.length) parts.push(h("p", { class: "muted" }, "مفيش تغييرات مسجلة."));
+  let title = "";
+  let box: HTMLElement | null = null;
+  for (const c of p.items) {
+    const key = c.step.from ? `${c.step.from}/${c.step.day}` : c.step.day.slice(0, 7);
+    if (key !== title || !box) {
+      title = key;
+      box = h("div", { class: "list-box" });
+      const head = c.step.from ? h("h2", {}, "بين ", dateEl(c.step.from), " و", dateEl(c.step.day), h("small", {}, "اليوم بالظبط مش معروف")) : h("h2", {}, monthText(c.step.day));
+      parts.push(h("section", { class: "pc-group" }, head, box));
+    }
+    box.append(changeRow(c));
+  }
+  if (p.total > p.items.length) {
+    const more = h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(p.total - p.items.length)} كمان)`);
+    more.addEventListener("click", () => {
+      p.limit += PAGE;
+      send({ type: "changes", limit: p.limit });
+    });
+    parts.push(more);
+  }
+  pcBox.replaceChildren(...(parts as Node[]));
 }
 
 // «صور الدواء على جوجل»: a plain link (opens Google Images in a new tab; the page itself asks Google for nothing)
@@ -912,6 +990,10 @@ function isIx(): boolean {
   return location.hash.startsWith("#ix=") || location.hash === "#ix";
 }
 
+function isPc(): boolean {
+  return location.hash === "#pc";
+}
+
 /** #ix=id1,id2 → the ids (at most 10, no repeats) */
 function ixIdsFromHash(): string[] {
   let raw = location.hash.replace(/^#ix=?/, "");
@@ -937,6 +1019,7 @@ function setIxIds(ids: string[], push: boolean): void {
 function route(): void {
   document.body.classList.toggle("in-rx", isRx());
   document.body.classList.toggle("in-ix", isIx());
+  document.body.classList.toggle("in-pc", isPc());
   if (isIx()) ixBtn.setAttribute("aria-current", "page");
   else ixBtn.removeAttribute("aria-current");
   if (isIx()) {
@@ -949,6 +1032,14 @@ function route(): void {
     renderIx();
     renderStatus();
     window.scrollTo({ top: 0 });
+    return;
+  }
+  if (isPc()) {
+    if (!state.pc.items && state.ready) send({ type: "changes", limit: state.pc.limit });
+    if (!state.pc.items) renderPc();
+    renderStatus();
+    window.scrollTo({ top: state.pc.y });
+    state.pc.y = 0;
     return;
   }
   if (isRx()) {
@@ -1008,6 +1099,7 @@ function runSearch(now: boolean): void {
     const target = q ? `#q=${encodeURIComponent(q)}` : "";
     if (location.hash !== target) history.replaceState(null, "", target || location.pathname + location.search);
     document.body.classList.toggle("in-rx", isRx());
+    document.body.classList.toggle("in-pc", isPc());
     search(q);
     renderResults();
     renderDetail();
@@ -1022,6 +1114,8 @@ document.addEventListener("click", (e) => {
   const a = (e.target as Element | null)?.closest?.("a[href^='#d=']");
   if (!a || e.defaultPrevented || (e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey) return;
   e.preventDefault();
+  // back from the drug: the list of price changes is where it was left
+  if (isPc()) state.pc.y = window.scrollY;
   setHash(a.getAttribute("href") as string, true);
 });
 window.addEventListener("popstate", route);
