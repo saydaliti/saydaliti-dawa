@@ -45,6 +45,47 @@ export interface FinderData {
   attribution: Attribution;
   columns: string[];
   rows: unknown[][];
+  /** «حركة الأسعار» (scripts/price_history.cjs); a data file without it still works */
+  history?: unknown;
+}
+
+/** One price change on record. `from` null = `day` is the day a price list recorded it; else it is between the two. */
+export interface PriceStep {
+  old: number;
+  now: number;
+  day: string;
+  from: string | null;
+  /** the data version that brought it to the guide */
+  version: string;
+}
+
+/** «حركة السعر» of one drug, newest step first. */
+export interface PriceMoves {
+  steps: PriceStep[];
+  /** old price on record, no step with a time: it changed before this day; null = its time is not known */
+  before: string | null;
+}
+
+export interface PriceChange {
+  drug: Drug;
+  step: PriceStep;
+  /** a price increase this device has not seen in the bell */
+  fresh: boolean;
+}
+
+export interface NewProduct {
+  drug: Drug;
+  /** the data version that added it */
+  version: string;
+  fresh: boolean;
+}
+
+/** The bell: price increases + products added to the guide since the data version this device has seen. */
+export interface Alerts {
+  increases: number;
+  products: number;
+  /** the first open on a device: counted from this day (FIRST_DAYS before the data version), not from the beginning */
+  since: string | null;
 }
 
 /** One drug as the screens get it (plain data: crosses the worker boundary). */
@@ -116,6 +157,13 @@ export function priceChange(oldPrice: number | null, price: number | null): numb
   return Math.round(((price - oldPrice) / oldPrice) * 1000) / 10;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+const VERSION = /^\d{4}-\d{2}-\d{2}(\.\d+)?$/;
+const versionOf = (v: unknown): string | null => (typeof v === "string" && VERSION.test(v) ? v : null);
+/** a device that never opened the bell meets the last 30 days, not every change on record */
+export const FIRST_DAYS = 30;
+
 export class Catalog {
   readonly version: string;
   readonly attribution: Attribution;
@@ -129,6 +177,12 @@ export class Catalog {
    *  prescription (not at start-up: most visits never read one) */
   private names: Array<{ word: string; loose: string; popular: boolean }> | null = null;
   private byName = new Map<string, Entry[]>();
+  /** «حركة الأسعار»: each drug's steps (oldest first), the drugs whose time of change is not known */
+  private readonly steps = new Map<string, PriceStep[]>();
+  private readonly unsure = new Set<string>();
+  private pricesBefore: string | null = null;
+  private latest: PriceChange[] | null = null;
+  private readonly added: Array<{ id: string; version: string }> = [];
   private hayAll = "";
   private looseAll = "";
   private hayStart: number[] = [];
@@ -232,8 +286,99 @@ export class Catalog {
       off += e.hay.length + 1;
       loff += e.loose.length + 1;
     }
+    this.readHistory(data.history);
     this.hayAll = hay.join("\u0001");
     this.looseAll = loose.join("\u0001");
+  }
+
+  /** A broken line is skipped; a drug's steps count only when the last one ends at the price on screen. */
+  private readHistory(h: unknown): void {
+    const x = h as { before?: unknown; events?: unknown; added?: unknown; unsure?: unknown } | null | undefined;
+    if (!x || typeof x !== "object") return;
+    this.pricesBefore = day(x.before);
+    for (const id of Array.isArray(x.unsure) ? x.unsure : []) this.unsure.add(String(id));
+    for (const e of Array.isArray(x.events) ? x.events : []) {
+      if (!Array.isArray(e)) continue;
+      const step = { old: pos(e[1]), now: pos(e[2]), day: day(e[3]), from: day(e[4]), version: versionOf(e[5]) };
+      if (step.old === null || step.now === null || step.old === step.now || !step.day || !step.version) continue;
+      if (this.byId.has(String(e[0]))) push(this.steps, String(e[0]), step as PriceStep);
+    }
+    for (const a of Array.isArray(x.added) ? x.added : []) {
+      const version = Array.isArray(a) ? versionOf(a[1]) : null;
+      if (version && this.byId.has(String(a[0]))) this.added.push({ id: String(a[0]), version });
+    }
+    this.added.reverse();
+    for (const [id, list] of this.steps) {
+      const d = (this.byId.get(id) as Entry).d;
+      const last = list[list.length - 1];
+      if (last.now === d.price && last.old === d.oldPrice) continue;
+      this.steps.delete(id);
+      this.unsure.add(id);
+    }
+  }
+
+  /** «حركة السعر» of a drug; null when no old price is on record. */
+  moves(id: unknown): PriceMoves | null {
+    const d = this.byId.get(String(id ?? ""))?.d;
+    if (!d || d.change === null) return null;
+    const steps = (this.steps.get(d.id) ?? []).slice().reverse();
+    return { steps, before: steps.length || this.unsure.has(d.id) ? null : this.pricesBefore };
+  }
+
+  /**
+   * What a device has not seen: a version newer than its mark. No mark yet (first open): the last FIRST_DAYS before
+   * the data version, by the day the change was recorded (a change with only a period is not counted).
+   */
+  private firstDay(): string {
+    const t = Date.parse(`${this.version.slice(0, 10)}T00:00:00Z`);
+    return Number.isFinite(t) ? new Date(t - FIRST_DAYS * 86400000).toISOString().slice(0, 10) : "9999";
+  }
+  private freshStep(s: PriceStep, seen: string | null): boolean {
+    if (s.now <= s.old) return false;
+    return seen ? s.version > seen : s.from === null && s.day >= this.firstDay();
+  }
+  private freshProduct(version: string, seen: string | null): boolean {
+    return seen ? version > seen : version.slice(0, 10) >= this.firstDay();
+  }
+
+  alerts(mark: unknown): Alerts {
+    const seen = versionOf(mark);
+    return {
+      increases: this.allChanges().filter((c) => this.freshStep(c.step, seen)).length,
+      products: this.added.filter((a) => this.freshProduct(a.version, seen)).length,
+      since: seen ? null : this.firstDay(),
+    };
+  }
+
+  /** Products added to the guide, the newest first. */
+  newProducts(mark: unknown, limit: unknown = SEARCH_LIMIT): { total: number; items: NewProduct[] } {
+    const seen = versionOf(mark);
+    const n = Math.max(1, Math.min(5000, Math.floor(Number(limit) || SEARCH_LIMIT)));
+    return { total: this.added.length, items: this.added.slice(0, n).map((a) => ({ drug: (this.byId.get(a.id) as Entry).d, version: a.version, fresh: this.freshProduct(a.version, seen) })) };
+  }
+
+  /**
+   * «آخر تغييرات الأسعار»: each drug's last step. The increases this device has not seen come first; inside each part
+   * the newest first, then the most popular. Steps older than
+   * `before` (the first release we can compare) are not «latest»: they stay on the drug's card only.
+   */
+  changes(limit: unknown = SEARCH_LIMIT, mark: unknown = null): { total: number; items: PriceChange[] } {
+    const seen = versionOf(mark);
+    const all = this.allChanges().map((c) => ({ ...c, fresh: this.freshStep(c.step, seen) }));
+    const n = Math.max(1, Math.min(5000, Math.floor(Number(limit) || SEARCH_LIMIT)));
+    return { total: all.length, items: [...all.filter((c) => c.fresh), ...all.filter((c) => !c.fresh)].slice(0, n) };
+  }
+
+  private allChanges(): PriceChange[] {
+    if (!this.latest) {
+      const all: PriceChange[] = [];
+      for (const [id, list] of this.steps) {
+        const step = list[list.length - 1];
+        if (!this.pricesBefore || step.day > this.pricesBefore) all.push({ drug: (this.byId.get(id) as Entry).d, step, fresh: false });
+      }
+      this.latest = all.sort((a, b) => (a.step.day < b.step.day ? 1 : a.step.day > b.step.day ? -1 : a.drug.rank - b.drug.rank));
+    }
+    return this.latest;
   }
 
   /** Entries whose text holds `needle` (exact) or whose loose text holds ` looseNeedle`, in rank order. */

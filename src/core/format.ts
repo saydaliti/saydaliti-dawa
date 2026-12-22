@@ -23,6 +23,18 @@ export function changeText(v: number | null | undefined): string {
   return `${n > 0 ? "▲" : "▼"} ${Math.abs(n)}%`;
 }
 
+/** 35 → 50 → «+15 ج», 50 → 35 → «-15 ج» (the sign stays before the number inside an Arabic line) */
+export function diffText(oldPrice: number, price: number): string {
+  const n = Math.round((price - oldPrice) * 100) / 100;
+  return `\u200e${n > 0 ? "+" : "-"}${Math.abs(n)} ج`;
+}
+
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+/** «2026-12-06» → «ديسمبر 2026» */
+export function monthText(day: string): string {
+  return `${MONTHS[Number(day.slice(5, 7)) - 1] ?? ""} ${day.slice(0, 4)}`.trim();
+}
+
 /** The drug's display name: English first, Arabic after it (only one → that one; the same text → once). */
 export function nameParts(d: Pick<Drug, "nameEn" | "nameAr"> | null | undefined): { main: string; mainIsLatin: boolean; secondary: string | null } {
   const tidy = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();

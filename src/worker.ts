@@ -46,8 +46,12 @@ ctx.onmessage = (e) => {
     } else if (m.type === "drugs") {
       const ids = Array.isArray(m.ids) ? m.ids.slice(0, 12).map(String) : [];
       ctx.postMessage({ type: "drugs", seq: m.seq, items: ids.map((id) => catalog!.get(id)).filter((d): d is NonNullable<typeof d> => Boolean(d)) });
+    } else if (m.type === "changes") {
+      ctx.postMessage({ type: "changes", ...catalog.changes(m.limit, m.seen), products: catalog.newProducts(m.seen, m.limit), alerts: catalog.alerts(m.seen) });
+    } else if (m.type === "alerts") {
+      ctx.postMessage({ type: "alerts", alerts: catalog.alerts(m.seen) });
     } else if (m.type === "item") {
-      ctx.postMessage({ type: "item", seq: m.seq, id: m.id, drug: catalog.get(m.id), similars: catalog.similars(m.id), alternatives: catalog.alternatives(m.id) });
+      ctx.postMessage({ type: "item", seq: m.seq, id: m.id, drug: catalog.get(m.id), moves: catalog.moves(m.id), similars: catalog.similars(m.id), alternatives: catalog.alternatives(m.id) });
     }
   } catch {
     ctx.postMessage({ type: "error", message: "حصلت مشكلة في البحث — اعمل تحديث للصفحة" });
