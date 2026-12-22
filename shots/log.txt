@@ -1,12 +1,14 @@
-360 home overflow 0 y 0
 360 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
 360 console Failed to load resource: net::ERR_FAILED
+360 home overflow 0 y 0
+360 bell first visit: التنبيهات: 46 زيادة سعر «46» brand cut 3/0 h54
 360 list overflow 0 y 0
-360 heads ديسمبر 2026 / نوفمبر 2026 rows 60
-360 heads ديسمبر 2026 / نوفمبر 2026 / أكتوبر 2026 / بين 21-06-2026 و27-10-2026اليوم بالظبط مش معروف rows 240 more «عرض المزيد (952 كمان)»
-360 list-period overflow 0 y 21148
+360 heads من 22-11-2026 لحد دلوقتي / نوفمبر 2026 rows 60
+360 after opening: «» kept [["dawa.alertsSeen","2026-12-22"]]
+360 heads من 22-11-2026 لحد دلوقتي / نوفمبر 2026 / أكتوبر 2026 / بين 21-06-2026 و27-10-2026اليوم بالظبط مش معروف rows 240 more «عرض المزيد (952 كمان)»
+360 list-period overflow 0 y 21198
 360 from-list overflow 0 y 0
-360 back: y 21148 -> 21148 hash #pc
+360 back: y 21198 -> 21198 hash #pc
 360 card-dated: حركة السعرآخر تغييرات الأسعاركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025
 360 card-dated overflow 0 y 0
 360 card-period: حركة السعرآخر تغييرات الأسعاركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026
@@ -18,15 +20,32 @@
 360 card-none: no block
 360 card-none overflow 0 y 0
 360 search from the list: #q=panadol none 24 نتيجة
+360 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+360 console Failed to load resource: net::ERR_FAILED
+360 next visit: «»
+360 home-seen overflow 0 y 0
+360 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+360 console Failed to load resource: net::ERR_FAILED
+360 older mark: «99+» التنبيهات: 208 زيادة سعر
+360 list-back overflow 0 y 0
+360 products-empty overflow 0 y 0
+360 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+360 console Failed to load resource: net::ERR_FAILED
+360 invented update: «5» التنبيهات: 2 زيادة سعر، 3 صنف جديد
+360 try-home overflow 0 y 0
+360 try-list overflow 0 y 0
+360 try-products overflow 0 y 0
 1280 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
 1280 console Failed to load resource: net::ERR_FAILED
 1280 home overflow 0 y 0
+1280 bell first visit: التنبيهات: 46 زيادة سعر «46» brand cut 0/0 h58
 1280 list overflow 0 y 0
-1280 heads ديسمبر 2026 / نوفمبر 2026 rows 60
-1280 heads ديسمبر 2026 / نوفمبر 2026 / أكتوبر 2026 / بين 21-06-2026 و27-10-2026اليوم بالظبط مش معروف rows 240 more «عرض المزيد (952 كمان)»
-1280 list-period overflow 0 y 18752
+1280 heads من 22-11-2026 لحد دلوقتي / نوفمبر 2026 rows 60
+1280 after opening: «» kept [["dawa.alertsSeen","2026-12-22"]]
+1280 heads من 22-11-2026 لحد دلوقتي / نوفمبر 2026 / أكتوبر 2026 / بين 21-06-2026 و27-10-2026اليوم بالظبط مش معروف rows 240 more «عرض المزيد (952 كمان)»
+1280 list-period overflow 0 y 18802
 1280 from-list overflow 0 y 0
-1280 back: y 18752 -> 18752 hash #pc
+1280 back: y 18802 -> 18802 hash #pc
 1280 card-dated: حركة السعرآخر تغييرات الأسعاركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025
 1280 card-dated overflow 0 y 0
 1280 card-period: حركة السعرآخر تغييرات الأسعاركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026
@@ -34,3 +53,18 @@
 1280 card-unsure: حركة السعرآخر تغييرات الأسعارتاريخ تغيير السعر مش مؤكد
 1280 card-none: no block
 1280 search from the list: #q=panadol none 24 نتيجة
+1280 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+1280 console Failed to load resource: net::ERR_FAILED
+1280 next visit: «»
+1280 home-seen overflow 0 y 0
+1280 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+1280 console Failed to load resource: net::ERR_FAILED
+1280 older mark: «99+» التنبيهات: 208 زيادة سعر
+1280 list-back overflow 0 y 0
+1280 products-empty overflow 0 y 0
+1280 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
+1280 console Failed to load resource: net::ERR_FAILED
+1280 invented update: «5» التنبيهات: 2 زيادة سعر، 3 صنف جديد
+1280 try-home overflow 0 y 0
+1280 try-list overflow 0 y 0
+1280 try-products overflow 0 y 0
