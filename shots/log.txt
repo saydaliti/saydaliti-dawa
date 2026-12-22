@@ -9,13 +9,15 @@
 360 list-period overflow 0 y 21198
 360 from-list overflow 0 y 0
 360 back: y 21198 -> 21198 hash #pc
-360 card-dated: حركة السعرآخر تغييرات الأسعاركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025
+360 card-dated: open false h 42 inside visible false | حركة السعركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025آخر تغييرات الأسعار
 360 card-dated overflow 0 y 0
-360 card-period: حركة السعرآخر تغييرات الأسعاركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026
+360 by keyboard: open true
+360 card-open overflow 0 y 0
+360 card-period: open false h 42 inside visible false | حركة السعركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026آخر تغييرات الأسعار
 360 card-period overflow 0 y 0
-360 card-before: حركة السعرآخر تغييرات الأسعارالسعر اتغيّر قبل 21-06-2026
+360 card-before: open false h 42 inside visible false | حركة السعرالسعر اتغيّر قبل 21-06-2026آخر تغييرات الأسعار
 360 card-before overflow 0 y 0
-360 card-unsure: حركة السعرآخر تغييرات الأسعارتاريخ تغيير السعر مش مؤكد
+360 card-unsure: open false h 42 inside visible false | حركة السعرتاريخ تغيير السعر مش مؤكدآخر تغييرات الأسعار
 360 card-unsure overflow 0 y 0
 360 card-none: no block
 360 card-none overflow 0 y 0
@@ -46,11 +48,13 @@
 1280 list-period overflow 0 y 18802
 1280 from-list overflow 0 y 0
 1280 back: y 18802 -> 18802 hash #pc
-1280 card-dated: حركة السعرآخر تغييرات الأسعاركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025
+1280 card-dated: open false h 42 inside visible false | حركة السعركان 210 ج وبقى 240 ج (‎+30 ج)اتسجل 15-11-2026كان 180 ج وبقى 210 ج (‎+30 ج)اتسجل 23-12-2025آخر تغييرات الأسعار
 1280 card-dated overflow 0 y 0
-1280 card-period: حركة السعرآخر تغييرات الأسعاركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026
-1280 card-before: حركة السعرآخر تغييرات الأسعارالسعر اتغيّر قبل 21-06-2026
-1280 card-unsure: حركة السعرآخر تغييرات الأسعارتاريخ تغيير السعر مش مؤكد
+1280 by keyboard: open true
+1280 card-open overflow 0 y 0
+1280 card-period: open false h 42 inside visible false | حركة السعركان 57 ج وبقى 80 ج (‎+23 ج)بين 21-06-2026 و27-10-2026آخر تغييرات الأسعار
+1280 card-before: open false h 42 inside visible false | حركة السعرالسعر اتغيّر قبل 21-06-2026آخر تغييرات الأسعار
+1280 card-unsure: open false h 42 inside visible false | حركة السعرتاريخ تغيير السعر مش مؤكدآخر تغييرات الأسعار
 1280 card-none: no block
 1280 search from the list: #q=panadol none 24 نتيجة
 1280 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
