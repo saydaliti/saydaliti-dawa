@@ -336,6 +336,7 @@ export function interactionsResult(v: IxView): HTMLElement {
           "section",
           { class: "ix-pair" },
           h("h3", { dir: "ltr" }, pick(key.split("|")).map(titleOf).join("  +  ")),
+          mine.length ? null : h("p", { class: "muted small" }, "لسه مفيش تحذير بالعربي عندنا عن الأدوية دي مع بعض. ده كلام النشرة بالإنجليزي، راجعه مع الصيدلي أو الطبيب."),
           ...mine.map((f) => ruleBlock(f, pick(f.drugs))),
           // under a rule the English text is one tap away; with no rule it is all there is, so it is open
           mine.length && quotes.length ? h("details", { class: "ix-label" }, h("summary", {}, `كلام النشرة بالإنجليزي (${countText(list.length)})`), ...quotes) : null,
@@ -352,7 +353,7 @@ export function interactionsResult(v: IxView): HTMLElement {
           h("h3", {}, "ما لقيناش كلام عنهم"),
           // the names keep left-to-right order inside the Arabic list (a «dir=ltr» item would put its bullet outside the page)
           h("ul", {}, ...quiet.map(([a, b]) => h("li", {}, h("bdi", { dir: "ltr" }, `${a.title}  +  ${b.title}`)))),
-          h("p", { class: "muted small" }, "النشرات مش بتذكر الدوائين دول مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل.")
+          h("p", { class: "muted small" }, "لسه مفيش عندنا تحذير بالعربي عنهم، والنشرات مش بتذكرهم مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل، فاسأل الصيدلي أو الطبيب.")
         )
       );
     }

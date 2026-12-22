@@ -132,7 +132,7 @@ export function guideCheck(drugs: readonly CheckDrug[], opts: { drafts?: boolean
   const findings = [...found.values()]
     .filter((f): f is Finding => !f.entry.skip && Boolean(f.entry.level && f.entry.what && f.entry.advice) && (f.entry.reviewed || Boolean(opts.drafts)))
     .sort((p, q) => rank(p.entry) - rank(q.entry));
-  const told = new Set([...found.values()].flatMap((f) => f.drugs));
+  const told = new Set(findings.flatMap((f) => f.drugs));
   const unknown = items.filter((x) => !told.has(x.drug.id) && !x.profile.drugClasses.some((c) => RULE_TOKENS.has(c))).map((x) => x.drug.id);
   return { findings, local, unknown, missing: [...missing] };
 }
