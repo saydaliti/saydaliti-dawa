@@ -93,7 +93,11 @@ a {
     height: 32px;
   }
   .top .row {
-    gap: 5px;
+    gap: 4px;
+  }
+  /* the bell joined the header (Dec 22): the name still stays whole */
+  .top .brand-name {
+    font-size: 0.98rem;
   }
   .top .btn.small {
     padding-inline: 7px;
