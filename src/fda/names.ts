@@ -13,6 +13,7 @@ export const US_NAMES: ReadonlyArray<readonly [string, string]> = [
   ["adrenaline", "epinephrine"],
   ["noradrenaline", "norepinephrine"],
   ["frusemide", "furosemide"],
+  ["digoxine", "digoxin"],
   ["glibenclamide", "glyburide"],
   ["lignocaine", "lidocaine"],
   ["cefalexin", "cephalexin"],

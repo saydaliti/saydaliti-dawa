@@ -190,10 +190,8 @@ export interface IxResult {
   quietPairs: Array<[IxDrug, IxDrug]>;
 }
 
-/** All pairs of the chosen drugs, both directions, every section that can carry an interaction. */
-export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<string, LabelFile>): IxResult {
-  const hits: IxHit[] = [];
-  const unchecked: IxResult["unchecked"] = [];
+/** The same ingredient in two of the drugs (needs no label: works without the internet too). */
+export function duplicatesOf(drugs: IxDrug[]): IxResult["duplicates"] {
   const byIngredient = new Map<string, IxDrug[]>();
   for (const d of drugs) {
     for (const p of d.resolved.parts) {
@@ -201,10 +199,16 @@ export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<
       const list = byIngredient.get(id) ?? [];
       if (!list.includes(d)) list.push(d);
       byIngredient.set(id, list);
-      if (!p.key && !d.resolved.combo) unchecked.push({ drug: d, ingredient: p.name });
     }
   }
-  const duplicates = [...byIngredient.entries()].filter(([, ds]) => ds.length > 1).map(([ingredient, ds]) => ({ ingredient, drugs: ds }));
+  return [...byIngredient.entries()].filter(([, ds]) => ds.length > 1).map(([ingredient, ds]) => ({ ingredient, drugs: ds }));
+}
+
+/** All pairs of the chosen drugs, both directions, every section that can carry an interaction. */
+export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<string, LabelFile>): IxResult {
+  const hits: IxHit[] = [];
+  const unchecked: IxResult["unchecked"] = drugs.flatMap((d) => (d.resolved.combo ? [] : d.resolved.parts.filter((p) => !p.key).map((p) => ({ drug: d, ingredient: p.name }))));
+  const duplicates = duplicatesOf(drugs);
   const quietPairs: IxResult["quietPairs"] = [];
   for (let x = 0; x < drugs.length; x++) {
     for (let y = x + 1; y < drugs.length; y++) {

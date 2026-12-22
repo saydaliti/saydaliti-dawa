@@ -1082,6 +1082,49 @@ button.res:disabled {
   background: #8a5a00;
   color: #fff;
 }
+/* our rules in Arabic: the level is a word; the color only helps */
+.ix-caution {
+  margin: 0 0 10px;
+}
+.ix-rule {
+  --lv: #7a5c00;
+  background: #fff;
+  border: 1px solid var(--lv);
+  border-inline-start-width: 6px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.ix-rule.lv-no {
+  --lv: #a11d16;
+  background: #fff5f5;
+}
+.ix-rule.lv-high {
+  --lv: #a34a00;
+  background: #fff8f1;
+}
+.ix-rule .badge {
+  background: var(--lv);
+  color: #fff;
+}
+.ix-do {
+  margin: 0;
+}
+.ix-src,
+.ix-label {
+  margin-top: 6px;
+}
+.ix-src summary,
+.ix-label summary {
+  cursor: pointer;
+  min-height: 32px;
+  color: var(--muted);
+}
+.ix-src ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
 
 /* ---------------- «الجرعة والنشرة»: automatic dose, short leaflet ---------------- */
 .auto-dose {

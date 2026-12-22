@@ -1,0 +1,752 @@
+// دليل الدواء — «فحص التداخلات» بالعربي: what the guide says about a pair that the interaction rules of صيدليتي find.
+//
+// Which pairs match is decided by ONE engine for the two programs: drug-interactions-core.ts + drug-interactions-db.ts
+// here are byte copies of src/lib/ (scripts/sync_web_brand.cjs). This file only gives each rule of that engine its
+// wording for the guide, which anyone can open, not only pharmacists:
+//   • the level, by one measure:  no   = an official source writes «contraindicated» for every patient
+//                                 high = the source writes «avoid», asks for a dose change, or names a serious harm
+//                                 care = the source asks to monitor, or to separate the times
+//   • one line «ممكن يحصل إيه» and one line «تعمل إيه». Never «stop your medicine»: ask first.
+//   • the source: a sentence of the FDA label file the site carries, word for word (tests/dawa-ddi.test.ts checks it is
+//     there), or an official page (UK SmPC on the emc) with its link.
+// Where a rule of the engine is wider than its source, the guide narrows it (`a` / `b`: ingredients) or leaves the
+// pair out (`skip`, with the reason). Every rule of the engine must have an entry here: the test fails otherwise, so a
+// rule added to صيدليتي can't reach the guide without wording and a source.
+// An entry shows on the site ONLY when `reviewed` is true: هادي (صيدلي) reviews the wording and the level.
+export type Level = "no" | "high" | "care";
+export const LEVELS: readonly Level[] = ["no", "high", "care"];
+export const LEVEL_AR: Record<Level, string> = { no: "ممنوع مع بعض", high: "خطير", care: "محتاج متابعة" };
+
+/** A sentence of a label the site carries: public/fda/l/<label>.json, section `sec`, word for word. */
+export interface LabelSource {
+  label: string;
+  sec: "b" | "c" | "i" | "a" | "d";
+  quote: string;
+}
+/** An official page outside the site's files. The test can't open it: هادي checks it on the link. */
+export interface PageSource {
+  /** the ingredient the page is about */
+  about: string;
+  title: string;
+  url: string;
+  quote: string;
+}
+export type Source = LabelSource | PageSource;
+export const isLabelSource = (s: Source): s is LabelSource => "label" in s;
+
+export interface GuideRule {
+  /** the engine's rule: ClinicalRule.id, «DUP_CLASS_<class>», «DUAL_RAAS_BLOCKADE» or «TRIPLE_WHAMMY» */
+  rule: string;
+  /** which of the rule's pairs (canonical ingredient names); absent = any. The first entry that fits is used. */
+  a?: readonly string[];
+  b?: readonly string[];
+  /** only when both are taken by mouth (binding in the stomach) */
+  oralOnly?: boolean;
+  /** matched by the engine, not said by the guide, and why (Arabic, for the review) */
+  skip?: string;
+  level?: Level;
+  /** ممكن يحصل إيه */
+  what?: string;
+  /** تعمل إيه */
+  advice?: string;
+  sources?: readonly Source[];
+  /** full = the source says it for these medicines; part = for part of them, or weakly; group = no label sentence
+   *  found: it rests only on the two being of one group */
+  basis?: "full" | "part" | "group";
+  /** what هادي should look at first (Arabic, never on the page) */
+  doubt?: string;
+  reviewed: boolean;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+const STRONG_3A4 = ["clarithromycin", "itraconazole"] as const;
+const OPIOIDS = ["tramadol", "codeine", "pholcodine"] as const;
+const EMC = "https://www.medicines.org.uk/emc/product/";
+
+export const GUIDE_RULES: readonly GuideRule[] = [
+  // ------------------------------------------------------------------ nitrates
+  {
+    rule: "NITRATES_PDE5",
+    level: "no",
+    what: "الضغط ممكن ينزل فجأة لدرجة خطيرة.",
+    advice: "ما يتاخدوش مع بعض خالص. لو المنشط اتاخد وحصل ألم في الصدر، روح الطوارئ وقول لهم إنك أخدته.",
+    sources: [
+      { label: "sildenafil", sec: "i", quote: "Concomitant use of REVATIO with nitrates in any form is contraindicated" },
+      { label: "tadalafil", sec: "c", quote: "Do not use nitrates within 48 hours of the last dose of ADCIRCA." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ blood thinners
+  {
+    rule: "ANTICOAG_NSAIDS",
+    b: ["aspirin"],
+    level: "high",
+    what: "خطر النزيف بيزيد، خصوصاً نزيف المعدة.",
+    advice: "ما يتاخدوش مع بعض غير لو طبيب القلب كاتب الاتنين. لو هو كاتبهم، ما توقفش واحد منهم من نفسك.",
+    sources: [
+      { label: "apixaban", sec: "i", quote: "Coadministration of antiplatelet agents, fibrinolytics, heparin, aspirin, and chronic NSAID use increases the risk of bleeding." },
+      { label: "warfarin", sec: "i", quote: "Because bleeding risk is increased when these drugs are used concomitantly with warfarin, closely monitor patients receiving any such drug with warfarin." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ANTICOAG_NSAIDS",
+    level: "high",
+    what: "خطر نزيف شديد، خصوصاً من المعدة.",
+    advice: "اسأل الطبيب أو الصيدلي قبل أي مسكن مع دوا السيولة. علامات النزيف: براز أسود، كدمات كتير، نزيف لثة.",
+    sources: [
+      { label: "diclofenac", sec: "i", quote: "The concomitant use of diclofenac and anticoagulants have an increased risk of serious bleeding compared to the use of either drug alone." },
+      { label: "ibuprofen", sec: "i", quote: "the users of both drugs together have a risk of serious GI bleeding higher than users of either drug alone." },
+      { label: "rivaroxaban", sec: "i", quote: "Coadministration of enoxaparin, warfarin, aspirin, clopidogrel and chronic NSAID use may increase the risk of bleeding" },
+      { about: "dabigatran", title: "Pradaxa 150 mg, UK SmPC 4.5", url: `${EMC}4703/smpc`, quote: "With chronic use in the RE-LY study, NSAIDs increased the risk of bleeding by approximately 50 %" },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ANTICOAG_CYP_INHIBITORS",
+    a: ["warfarin"],
+    level: "high",
+    what: "مضاد الفطريات بيزوّد مفعول الوارفارين، وممكن يحصل نزيف.",
+    advice: "لازم الطبيب يعرف قبل أول جرعة، عشان يتابع تحليل INR وممكن يعدّل جرعة الوارفارين.",
+    sources: [
+      { label: "fluconazole", sec: "i", quote: "Dose adjustment of warfarin may be necessary." },
+      { label: "warfarin", sec: "i", quote: "Closely monitor INR if a concomitant drug is a CYP2C9, 1A2, and/or 3A4 inhibitor or inducer." },
+      { label: "itraconazole", sec: "i", quote: "Cilostazol Dabigatran Warfarin Monitor for adverse reactions." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ANTICOAG_CYP_INHIBITORS",
+    a: ["dabigatran"],
+    b: ["itraconazole"],
+    level: "no",
+    what: "الإيتراكونازول بيرفع نسبة الدابيجاتران في الدم، وخطر النزيف بيزيد.",
+    advice: "ما يتاخدوش مع بعض. ارجع للطبيب يختار بديل لمضاد الفطريات.",
+    sources: [{ about: "dabigatran", title: "Pradaxa 150 mg, UK SmPC 4.3", url: `${EMC}4703/smpc`, quote: "Concomitant treatment with the following strong P-gp inhibitors: systemic ketoconazole, cyclosporine, itraconazole" }],
+    basis: "full",
+    doubt: "المصدرين مختلفين: النشرة البريطانية كاتبة ممنوع، ونشرة الإيتراكونازول الأمريكية كاتبة متابعة بس. أخدت الأحوط.",
+    reviewed: false,
+  },
+  {
+    rule: "ANTICOAG_CYP_INHIBITORS",
+    a: ["apixaban", "rivaroxaban"],
+    b: ["itraconazole"],
+    level: "high",
+    what: "الإيتراكونازول بيرفع نسبة دوا السيولة في الدم، وخطر النزيف بيزيد.",
+    advice: "النشرة مش بتنصح بيهم مع بعض، ولا لمدة أسبوعين بعد الإيتراكونازول. ارجع للطبيب.",
+    sources: [{ label: "itraconazole", sec: "i", quote: "Apixaban Rivaroxaban Vorapaxar Not recommended during and 2 weeks after itraconazole treatment." }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ANTICOAG_CYP_INHIBITORS",
+    a: ["rivaroxaban"],
+    b: ["fluconazole"],
+    level: "care",
+    what: "الفلوكونازول بيرفع نسبة الريفاروكسابان شوية. غالباً من غير مشكلة، بس مهم مع ضعف الكلى أو كبار السن.",
+    advice: "بلّغ الطبيب لو عندك مشكلة في الكلى أو نزيف قبل كده.",
+    sources: [{ about: "rivaroxaban", title: "Xarelto 20 mg, UK SmPC 4.5", url: `${EMC}2793/smpc`, quote: "The interaction with fluconazole is likely not clinically relevant in most patients" }],
+    basis: "part",
+    doubt: "صيدليتي بيقول «ممنوع الصرف». النشرة البريطانية بتقول إنه غالباً مش مهم لأغلب المرضى. جملة «كبار السن» استنتاج مني من «high risk patients».",
+    reviewed: false,
+  },
+  { rule: "ANTICOAG_CYP_INHIBITORS", a: ["apixaban", "dabigatran"], b: ["fluconazole"], skip: "ما لقيتش في النشرات اللي راجعتها تحذير للفلوكونازول مع الأبيكسابان أو الدابيجاتران. النشرة بتحذّر من المثبطات القوية زي الإيتراكونازول.", reviewed: false },
+  {
+    rule: "ANTICOAG_METRONIDAZOLE",
+    a: ["warfarin"],
+    level: "high",
+    what: "الميترونيدازول بيزوّد مفعول الوارفارين، وممكن يحصل نزيف.",
+    advice: "لازم الطبيب يعرف قبل أول جرعة، عشان يتابع تحليل INR وممكن يعدّل جرعة الوارفارين.",
+    sources: [{ label: "metronidazole", sec: "i", quote: "Metronidazole has been reported to potentiate the anticoagulant effect of warfarin and other oral coumarin anticoagulants, resulting in a prolongation of prothrombin time." }],
+    basis: "full",
+    reviewed: false,
+  },
+  { rule: "ANTICOAG_METRONIDAZOLE", a: ["rivaroxaban", "apixaban", "dabigatran"], skip: "نشرة الميترونيدازول بتتكلم عن الوارفارين ومجموعته بس، مش أدوية السيولة الجديدة.", reviewed: false },
+  {
+    rule: "ANTICOAG_P2Y12",
+    level: "high",
+    what: "خطر النزيف بيزيد، لأن الاتنين بيقللوا التجلط بطريقتين مختلفتين.",
+    advice: "بيتاخدوا مع بعض بس لو طبيب القلب كاتب الاتنين ومحدد المدة. ما توقفش واحد منهم من نفسك.",
+    sources: [
+      { label: "clopidogrel", sec: "i", quote: "coadministration of clopidogrel with warfarin increases the risk of bleeding because of independent effects on hemostasis." },
+      { label: "apixaban", sec: "i", quote: "Coadministration of antiplatelet agents, fibrinolytics, heparin, aspirin, and chronic NSAID use increases the risk of bleeding." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ASPIRIN_P2Y12_DAPT",
+    level: "care",
+    what: "علاج معروف بعد الجلطة أو الدعامة، بس خطر النزيف بيزيد معاه.",
+    advice: "لو الطبيب كاتبهم كمّل عليهم، وما توقفش واحد من نفسك. لو مش هو اللي كتبهم مع بعض، اسأله الأول.",
+    sources: [
+      { label: "ticagrelor", sec: "d", quote: "Use ticagrelor tablets with a daily maintenance dose of aspirin of 75 to 100 mg." },
+      { label: "ticagrelor", sec: "b", quote: "Ticagrelor tablets , like other antiplatelet agents, can cause significant, sometimes fatal bleeding." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "WARFARIN_ETORICOXIB",
+    level: "high",
+    what: "تحليل INR ممكن يعلى (حوالي 13% مع 120 مجم في اليوم)، وخطر النزيف بيزيد.",
+    advice: "اسأل الطبيب الأول. لو هتاخدهم، لازم متابعة INR عن قرب، خصوصاً أول أيام.",
+    sources: [{ about: "etoricoxib", title: "Arcoxia 90 mg, UK SmPC 4.5", url: `${EMC}10617/smpc`, quote: "was associated with an approximate 13 % increase in prothrombin time International Normalised Ratio (INR)." }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "WARFARIN_DIPYRONE",
+    level: "high",
+    what: "فيه احتمال إن خطر النزيف يزيد. الدراسات عليه قليلة.",
+    advice: "اسأل الطبيب أو الصيدلي الأول، وما تكررش المسكن من نفسك.",
+    sources: [],
+    basis: "part",
+    doubt: "ما لقيتش مصدر رسمي يحسمه. القاعدة في صيدليتي مبنية على بحث واحد بيقول إن أهميته مش محسومة. ده يشمل بوسكوبان كومبوزيتم.",
+    reviewed: false,
+  },
+  {
+    rule: "WARFARIN_PARACETAMOL",
+    level: "care",
+    what: "الباراسيتامول كل يوم لفترة ممكن يزوّد مفعول الوارفارين. جرعة أو اتنين عند اللزوم عادي.",
+    advice: "لو هتاخده كل يوم لفترة، بلّغ الطبيب عشان يتابع INR.",
+    sources: [{ label: "acetaminophen", sec: "a", quote: "Ask a doctor or pharmacist before use if the user is ■ taking the blood thinning drug warfarin" }],
+    basis: "full",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ cholesterol
+  {
+    rule: "STATIN_CYP3A4_INHIBITOR",
+    a: ["simvastatin"],
+    b: STRONG_3A4,
+    level: "no",
+    what: "نسبة السيمفاستاتين بتعلى جداً، وممكن يحصل تكسير في العضلات يأذي الكلى.",
+    advice: "ما يتاخدوش مع بعض. اسأل الطبيب: يوقف السيمفاستاتين مدة العلاج ولا يغيّر الدوا التاني.",
+    sources: [
+      { label: "clarithromycin", sec: "c", quote: "Concomitant administration of clarithromycin tablets with HMG-CoA reductase inhibitors (statins) that are extensively metabolized by CYP3A4 (lovastatin or simvastatin) is contraindicated, due to the increased risk of myopathy, including rhabdomyolysis" },
+      { label: "itraconazole", sec: "i", quote: "Simvastatin a Contraindicated during and 2 weeks after itraconazole treatment." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "STATIN_CYP3A4_INHIBITOR",
+    a: ["atorvastatin"],
+    b: STRONG_3A4,
+    level: "high",
+    what: "نسبة الأتورفاستاتين بتعلى، وخطر ألم وتكسير العضلات بيزيد.",
+    advice: "النشرة بتقول ما يزيدش الأتورفاستاتين عن 20 مجم في اليوم معاه. راجع الجرعة مع الطبيب أو الصيدلي.",
+    sources: [{ label: "atorvastatin", sec: "i", quote: "In patients taking clarithromycin or itraconazole, do not exceed atorvastatin 20 mg" }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "STATIN_CYP3A4_INHIBITOR",
+    a: ["simvastatin"],
+    b: ["verapamil"],
+    level: "high",
+    what: "نسبة السيمفاستاتين بتعلى، وخطر تكسير العضلات بيزيد.",
+    advice: "النشرة بتقول ما يزيدش السيمفاستاتين عن 10 مجم في اليوم معاه. راجع الجرعة مع الطبيب.",
+    sources: [{ label: "simvastatin", sec: "i", quote: "For patients taking verapamil, diltiazem, or dronedarone, do not exceed simvastatin 10 mg daily" }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "STATIN_CYP3A4_INHIBITOR",
+    a: ["simvastatin"],
+    b: ["amiodarone"],
+    level: "high",
+    what: "نسبة السيمفاستاتين بتعلى، وخطر تكسير العضلات بيزيد.",
+    advice: "النشرة بتقول ما يزيدش السيمفاستاتين عن 20 مجم في اليوم معاه. راجع الجرعة مع الطبيب.",
+    sources: [{ label: "simvastatin", sec: "i", quote: "For patients taking amiodarone, amlodipine, or ranolazine, do not exceed simvastatin 20 mg daily" }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "STATIN_CYP3A4_INHIBITOR",
+    a: ["atorvastatin"],
+    b: ["verapamil", "amiodarone"],
+    level: "care",
+    what: "نسبة الأتورفاستاتين ممكن تعلى شوية.",
+    advice: "بلّغ الطبيب لو حصل ألم أو ضعف في العضلات من غير سبب، أو لون البول غمق.",
+    sources: [
+      { label: "verapamil", sec: "i", quote: "Lower starting and maintenance doses of other CYP3A4 substrates (e.g., atorvastatin) may be required as verapamil may increase the plasma concentration of these drugs." },
+      { label: "amiodarone", sec: "i", quote: "simvastatin,lovastatin,atorvastatin Increasedplasma concentration of HMG-CoA reductaseinhibitor." },
+    ],
+    basis: "full",
+    doubt: "صيدليتي بيقول «ممنوع الجمع». النشرة بتقول ممكن يحتاج جرعة أقل، مش ممنوع.",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ heart rhythm (QT)
+  {
+    rule: "QT_SYNERGY",
+    a: ["domperidone"],
+    level: "no",
+    what: "ممكن يحصل اضطراب خطير في ضربات القلب.",
+    advice: "ما يتاخدوش مع بعض. اسأل الطبيب أو الصيدلي عن بديل للدومبيريدون.",
+    sources: [{ about: "domperidone", title: "Domperidone 10 mg (Epzit), UK SmPC 4.3", url: `${EMC}101741/smpc`, quote: "Co-administration with QT-prolonging drugs, at the exception of apomorphine (see sections 4.4 and 4.5)" }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "QT_SYNERGY",
+    level: "high",
+    what: "الاتنين ممكن يأثروا على كهربية القلب (QT). الخطر أعلى مع مرض القلب أو نقص البوتاسيوم أو كبر السن.",
+    advice: "اسأل الطبيب أو الصيدلي قبل ما تجمع بينهم. لو حصل خفقان أو دوخة شديدة أو إغماء، روح الطوارئ.",
+    sources: [
+      { label: "ciprofloxacin", sec: "i", quote: "Drugs Known to Prolong QT Interval Avoid Use" },
+      { label: "sertraline", sec: "i", quote: "Avoid the concomitant use of drugs known to prolong the QTc interval." },
+      { label: "amiodarone", sec: "i", quote: "Avoid coadministration of amiodarone with other antiarrhythmics and drugs known to prolong the QT interval." },
+    ],
+    basis: "part",
+    doubt: "قاعدة واسعة: بتجمع 13 دوا مع بعض بنفس الدرجة. النشرات بتقول «تجنب» لبعضهم بس، زي السيبروفلوكساسين والأميودارون. صيدليتي بيقول «ممنوع». هل «خطير» مناسبة لأزواج زي أزيثرومايسين مع أوندانسيترون؟",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ serotonin + sedation
+  {
+    rule: "SEROTONIN_SYNERGY",
+    level: "high",
+    what: "السيروتونين ممكن يزيد زيادة خطيرة: رعشة، عرق، سخونية، لخبطة، تشنجات.",
+    advice: "ما تجمعش بينهم غير لو الطبيب عارف بالاتنين. لو ظهرت العلامات دي، روح الطوارئ. وما توقفش دوا الاكتئاب فجأة.",
+    sources: [
+      { label: "tramadol", sec: "i", quote: "The concomitant use of opioids with other drugs that affect the serotonergic neurotransmitter system has resulted in serotonin syndrome." },
+      { label: "sertraline", sec: "i", quote: "The concomitant use of serotonergic drugs with sertraline hydrochloride tablets increases the risk of serotonin syndrome." },
+      { label: "escitalopram", sec: "i", quote: "Monitor patients for signs and symptoms of serotonin syndrome, particularly during escitalopram oxalate initiation and dosage increases." },
+    ],
+    basis: "full",
+    doubt: "صيدليتي بيقول «ممنوع». النشرات بتقول خطر ومتابعة، مش ممنوع.",
+    reviewed: false,
+  },
+  {
+    rule: "CNS_DEPRESSANTS_SYNERGY",
+    a: OPIOIDS,
+    level: "high",
+    what: "نعاس شديد، والتنفس ممكن يبطأ لدرجة خطيرة.",
+    advice: "ما تجمعش بينهم غير بأمر الطبيب. ما تسوقش ولا تشرب كحول معاهم. لو حد نام ومش بيصحى أو نفسه بطيء، اطلب الإسعاف.",
+    sources: [
+      { label: "tramadol", sec: "b", quote: "Concomitant use of opioids with benzodiazepines or other central nervous system (CNS) depressants, including alcohol, may result in profound sedation, respiratory depression, coma, and death." },
+      { label: "gabapentin", sec: "i", quote: "Respiratory depression and sedation, sometimes resulting in death, have been reported following coadministration of gabapentin with opioids" },
+    ],
+    basis: "full",
+    doubt: "الفولكودين مالوش نشرة أمريكية، وداخل هنا بالقياس على الكودايين.",
+    reviewed: false,
+  },
+  {
+    rule: "CNS_DEPRESSANTS_SYNERGY",
+    level: "care",
+    what: "الاتنين بيعملوا نعاس، ومع بعض النعاس وقلة التركيز بيزيدوا.",
+    advice: "ما تسوقش ولا تشغّل ماكينات لحد ما تعرف تأثيرهم عليك، وخلي بالك أكتر مع كبار السن. اسأل الصيدلي لو لازم الاتنين.",
+    sources: [{ label: "chlorpheniramine", sec: "a", quote: "Ask a doctor or pharmacist before use if you are taking sedatives or tranquilizers." }],
+    basis: "part",
+    doubt: "صيدليتي بيدي نفس درجة الأفيونات (غيبوبة ووفاة) لأدوية زي البرد مع ليريكا. المصدر اللي لقيته بيقول «اسأل الصيدلي» بس، فخليتها «محتاج متابعة».",
+    reviewed: false,
+  },
+  {
+    rule: "CETIRIZINE_TRAMADOL",
+    level: "care",
+    what: "النعاس وقلة التركيز ممكن يزيدوا.",
+    advice: "ما تسوقش ولا تشغّل ماكينات لحد ما تعرف تأثيرهم عليك.",
+    sources: [{ label: "tramadol", sec: "b", quote: "Concomitant use of opioids with benzodiazepines or other central nervous system (CNS) depressants, including alcohol, may result in profound sedation, respiratory depression, coma, and death." }],
+    basis: "part",
+    doubt: "إنت اخترتها ملاحظة في صيدليتي، فسبت نفس الدرجة. نشرة الترامادول بتحذّر من أي مهدئ من غير ما تسمّي السيتريزين.",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ narrow-margin medicines
+  {
+    rule: "MTX_NSAIDS",
+    level: "high",
+    what: "نسبة الميثوتريكسات ممكن تعلى وتأثر على نخاع العظم والكلى.",
+    advice: "ما تاخدش مسكن مع الميثوتريكسات غير لما الطبيب المتابع يوافق. لو كاتبهم، التزم بتحاليل الدم والكلى.",
+    sources: [
+      { label: "diclofenac", sec: "i", quote: "Concomitant use of NSAIDs and methotrexate may increase the risk for methotrexate toxicity (e.g., neutropenia, thrombocytopenia, renal dysfunction)." },
+      { label: "methotrexate", sec: "i", quote: "If coadministration cannot be avoided, monitor closely for methotrexate adverse reactions" },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "COLCHICINE_CYP3A4",
+    b: STRONG_3A4,
+    level: "high",
+    what: "نسبة الكولشيسين بتعلى لدرجة سامة، واتسجلت حالات وفاة.",
+    advice: "ممنوع لمريض الكلى أو الكبد. لغيرهم: لازم الطبيب يعدّل جرعة الكولشيسين أو يغيّر الدوا التاني.",
+    sources: [
+      { label: "colchicine", sec: "i", quote: "Fatal drug interactions have been reported when colchicine is administered with clarithromycin, a dual inhibitor of CYP3A4 and P-glycoprotein." },
+      { label: "itraconazole", sec: "c", quote: "coadministration with colchicine, fesoterodine, and solifenacin is contraindicated in subjects with varying degrees of renal or hepatic impairment" },
+    ],
+    basis: "full",
+    doubt: "كتبتها «خطير» لأن النشرة بتمنعها لمريض الكلى أو الكبد بس. لو تحب «ممنوع» للكل عشان الوفيات، قول لي.",
+    reviewed: false,
+  },
+  {
+    rule: "COLCHICINE_CYP3A4",
+    b: ["verapamil", "amiodarone"],
+    level: "high",
+    what: "نسبة الكولشيسين ممكن تعلى لدرجة سامة: إسهال وقيء شديد، وضعف في العضلات.",
+    advice: "النشرة بتقول تجنبهم مع بعض لو ينفع. اسأل الطبيب، لأن جرعة الكولشيسين ممكن تحتاج تقل.",
+    sources: [
+      { label: "colchicine", sec: "i", quote: "Concomitant use of colchicine capsules and inhibitors of CYP3A4 or P-gp should be avoided if possible." },
+      { label: "amiodarone", sec: "i", quote: "Amiodarone inhibits P-glycoprotein and CYP1A2, CYP2C9, CYP2D6, and CYP3A, increasing exposure to other drugs." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "CARBAPENEM_VALPROATE",
+    level: "high",
+    what: "نسبة دوا الصرع بتنزل، والتشنجات ممكن ترجع.",
+    advice: "النشرة مش بتنصح بيهم مع بعض. الطبيب المعالج لازم يعرف إن المريض بياخد فالبروات قبل المضاد الحيوي.",
+    sources: [
+      { label: "meropenem", sec: "i", quote: "The concomitant use of meropenem and valproic acid or divalproex sodium is generally not recommended." },
+      { label: "valproate", sec: "i", quote: "A clinically significant reduction in serum valproic acid concentration has been reported in patients receiving carbapenem antibiotics" },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ALLOPURINOL_AZATHIOPRINE",
+    level: "high",
+    what: "نسبة الآزاثيوبرين أو الميركابتوبيورين بتعلى، ونخاع العظم وكرات الدم ممكن تنزل لدرجة خطيرة.",
+    advice: "بيتاخدوا بس لو الطبيب قلل الجرعة (النشرة: لتلت أو ربع الجرعة المعتادة) وبيتابع صورة الدم.",
+    sources: [
+      { label: "azathioprine", sec: "i", quote: "Patients receiving azathioprine and allopurinol concomitantly should have a dose reduction of azathioprine, to approximately 1/3 to 1/4 the usual dose." },
+      { label: "allopurinol", sec: "i", quote: "Concomitant use of allopurinol increases the exposure of either mercaptopurine or azathioprine which may increase the risk of their adverse reactions, including myelosuppression" },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "DIGOXIN_CYP_PGP",
+    b: ["azithromycin"],
+    level: "care",
+    what: "نسبة الديجوكسين ممكن تعلى، بس قد إيه مش معروف.",
+    advice: "بلّغ الطبيب. علامات الزيادة: غثيان، زغللة أو اصفرار في النظر، ضربات قلب مش منتظمة.",
+    sources: [{ label: "azithromycin", sec: "i", quote: "Until further data are developed regarding drug interactions when digoxin, colchicine or phenytoin are used with azithromycin careful monitoring of patients is advised." }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "DIGOXIN_CYP_PGP",
+    b: ["clarithromycin"],
+    level: "high",
+    what: "نسبة الديجوكسين بتعلى وممكن توصل لدرجة سامة.",
+    advice: "لازم الطبيب يعرف قبل أول جرعة، عشان يقيس نسبة الديجوكسين. علامات الزيادة: غثيان، زغللة، ضربات قلب مش منتظمة.",
+    sources: [{ label: "clarithromycin", sec: "i", quote: "When clarithromycin and digoxin are co-administered, inhibition of Pgp by clarithromycin may lead to increased exposure of digoxin." }],
+    basis: "full",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ blood pressure, heart, kidney
+  {
+    rule: "ACEI_ARB_K_SPARING",
+    level: "high",
+    what: "البوتاسيوم ممكن يعلى لدرجة تأثر على ضربات القلب.",
+    advice: "الطبيب ممكن يكتبهم مع بعض عن قصد، بس لازم تحليل بوتاسيوم ووظايف كلى. اسأل عن ميعاد التحليل.",
+    sources: [
+      { label: "lisinopril", sec: "i", quote: "Potassium-sparing diuretics (spironolactone, amiloride, triamterene, and others) can increase the risk of hyperkalemia." },
+      { label: "spironolactone", sec: "i", quote: "Concomitant administration of spironolactone with potassium supplementation or drugs that can increase potassium may lead to severe hyperkalemia." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ARB_K_SPARING",
+    level: "high",
+    what: "البوتاسيوم ممكن يعلى لدرجة تأثر على ضربات القلب.",
+    advice: "الطبيب ممكن يكتبهم مع بعض عن قصد، بس لازم تحليل بوتاسيوم ووظايف كلى. اسأل عن ميعاد التحليل.",
+    sources: [
+      { label: "valsartan", sec: "i", quote: "Potassium-sparing diuretics, potassium supplements or salt substitutes may lead to increases in serum potassium" },
+      { label: "spironolactone", sec: "i", quote: "Check serum potassium levels when ACE inhibitor or ARB therapy is altered in patients receiving spironolactone." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "BB_NON_DHP_CCB",
+    level: "high",
+    what: "ضربات القلب ممكن تبطأ زيادة عن اللزوم، والضغط ينزل.",
+    advice: "ما يتاخدوش مع بعض غير بمتابعة طبيب القلب. لو حصل دوخة شديدة أو إغماء، روح الطوارئ. وما توقفش دوا القلب من نفسك.",
+    sources: [
+      { label: "propranolol", sec: "i", quote: "There have been reports of significant bradycardia, heart failure, and cardiovascular collapse with concurrent use of verapamil and beta-blockers." },
+      { label: "bisoprolol", sec: "i", quote: "should be used with care when myocardial depressants or inhibitors of AV conduction, such as certain calcium antagonists" },
+      { label: "carvedilol", sec: "i", quote: "it is recommended that ECG and blood pressure be monitored." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ALISKIREN_ACEI",
+    level: "high",
+    what: "الضغط ممكن ينزل زيادة، والبوتاسيوم يعلى، ووظايف الكلى تتأثر.",
+    advice: "ممنوع لمريض السكر. لغيره النشرة بتقول الأفضل تجنبهم مع بعض. ارجع للطبيب.",
+    sources: [
+      { label: "aliskiren", sec: "c", quote: "Do not use Tekturna with ARBs or ACEIs in patients with diabetes" },
+      { label: "aliskiren", sec: "i", quote: "In general, avoid combined use of aliskiren with ACE inhibitors or ARBs, particularly in patients with CrCl less than 60 mL/min." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "ARB_NSAIDS",
+    level: "care",
+    what: "المسكن ممكن يضعّف علاج الضغط، ويأثر على الكلى مع كبار السن أو ضعف الكلى أو مدر البول.",
+    advice: "خد المسكن أقل مدة ممكنة وتابع الضغط. لو هيطوّل، اسأل الطبيب عن تحليل وظايف الكلى.",
+    sources: [{ label: "valsartan", sec: "i", quote: "The antihypertensive effect of angiotensin II receptor antagonists, including valsartan, may be attenuated by NSAIDs, including selective COX-2 inhibitors." }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "TRIPLE_WHAMMY",
+    level: "high",
+    what: "علاج الضغط مع مدر البول مع المسكن: وظايف الكلى ممكن تنزل فجأة.",
+    advice: "ما تاخدش المسكن من نفسك مع الاتنين دول. اسأل الطبيب أو الصيدلي عن مسكن تاني.",
+    sources: [
+      { label: "lisinopril", sec: "i", quote: "In patients who are elderly, volume-depleted (including those on diuretic therapy), or with compromised renal function, coadministration of NSAIDs, including selective COX-2 inhibitors, with ACE inhibitors, including lisinopril, may result in deterioration of renal function, including possible acute renal failure." },
+      { label: "valsartan", sec: "i", quote: "In patients who are elderly, volume-depleted (including those on diuretic therapy), or with compromised renal function, coadministration of NSAIDs" },
+    ],
+    basis: "full",
+    doubt: "صيدليتي كاتب إن الخطر بيزيد «بنسبة تفوق 300%». ما لقيتش مصدر للرقم، فشلته من الدليل.",
+    reviewed: false,
+  },
+  {
+    rule: "DUAL_RAAS_BLOCKADE",
+    level: "high",
+    what: "نوعين علاج ضغط بيشتغلوا على نفس النظام: الضغط ممكن ينزل زيادة، والبوتاسيوم يعلى، والكلى تتأثر.",
+    advice: "غالباً واحد منهم بديل للتاني. راجع الطبيب قبل ما تكمل عليهم مع بعض.",
+    sources: [{ label: "valsartan", sec: "i", quote: "Dual blockade of the RAS with angiotensin receptor blockers, ACE inhibitors, or aliskiren is associated with increased risks of hypotension, hyperkalemia, and changes in renal function (including acute renal failure) compared to monotherapy." }],
+    basis: "full",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ stomach
+  {
+    rule: "CLOPIDOGREL_PPIS",
+    a: ["clopidogrel"],
+    b: ["omeprazole", "esomeprazole"],
+    level: "high",
+    what: "دوا الحموضة ده بيضعّف مفعول الكلوبيدوجريل في منع الجلطات.",
+    advice: "النشرة بتقول تجنبهم مع بعض. اسأل الطبيب أو الصيدلي عن بانتوبرازول بداله، وما توقفش الكلوبيدوجريل.",
+    sources: [
+      { label: "clopidogrel", sec: "i", quote: "Avoid concomitant use of clopidogrel with omeprazole or esomeprazole." },
+      { label: "pantoprazole", sec: "i", quote: "No dose adjustment of clopidogrel is necessary when administered with an approved dose of pantoprazole sodium." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "CLOPIDOGREL_PPIS",
+    skip: "القاعدة في صيدليتي مكتوبة على كل مضادات الصفائح مع كل أدوية الحموضة، فبتقفل البيع على أسبوسيد + كنترولوك، وعلى بلافيكس + كنترولوك اللي القاعدة نفسها بتنصح بيه. النشرة بتحذّر من كلوبيدوجريل مع أوميبرازول أو إيزوميبرازول بس.",
+    reviewed: false,
+  },
+  {
+    rule: "STEROIDS_NSAIDS",
+    level: "care",
+    what: "خطر قرحة ونزيف المعدة بيزيد.",
+    advice: "اسأل الطبيب أو الصيدلي قبل ما تجمع بينهم، خصوصاً لو عندك قرحة أو سنك كبير. ما توقفش الكورتيزون فجأة.",
+    sources: [{ label: "prednisolone", sec: "i", quote: "Concomitant use of aspirin (or other non-steroidal anti-inflammatory agents) and corticosteroids increases the risk of gastrointestinal side effects." }],
+    basis: "full",
+    doubt: "صيدليتي بيقول «خطير» وبيقفل، وكاتب «15 ضعف». النشرة بتقول الخطر بيزيد من غير رقم ومن غير «تجنب»، فخليتها «محتاج متابعة» وشلت الرقم. تحب ترفعها لـ«خطير»؟",
+    reviewed: false,
+  },
+  // ------------------------------------------------------------------ absorption, sugar
+  {
+    rule: "CHELATION_QUINOLONES_CATIONS",
+    a: ["moxifloxacin"],
+    oralOnly: true,
+    level: "care",
+    what: "الكالسيوم والحديد والزنك والماغنسيوم وأدوية الحموضة بيقللوا امتصاص المضاد الحيوي، فمفعوله بيضعف.",
+    advice: "خد المضاد الحيوي قبلهم بـ 4 ساعات على الأقل، أو بعدهم بـ 8 ساعات.",
+    sources: [{ label: "moxifloxacin", sec: "i", quote: "Take moxifloxacin tablet at least 4 hours before or 8 hours after these products." }],
+    basis: "full",
+    doubt: "صيدليتي كاتب قبلها بساعتين أو بعدها بـ 4 لكل الكينولونات. نشرة الموكسيفلوكساسين كاتبة 4 و8.",
+    reviewed: false,
+  },
+  {
+    rule: "CHELATION_QUINOLONES_CATIONS",
+    oralOnly: true,
+    level: "care",
+    what: "الكالسيوم والحديد والزنك والماغنسيوم وأدوية الحموضة بيقللوا امتصاص المضاد الحيوي، فمفعوله بيضعف.",
+    advice: "خد المضاد الحيوي قبلهم بساعتين على الأقل، أو بعدهم بـ 6 ساعات.",
+    sources: [
+      { label: "ciprofloxacin", sec: "i", quote: "Ciprofloxacin should be taken at least two hours before or six hours after Multivalent cation-containing products administration" },
+      { label: "levofloxacin", sec: "i", quote: "These agents should be taken at least two hours before or two hours after oral levofloxacin administration." },
+    ],
+    basis: "full",
+    doubt: "صيدليتي كاتب «أو بعده بـ 4 ساعات». نشرة السيبروفلوكساسين كاتبة 6 ساعات.",
+    reviewed: false,
+  },
+  { rule: "CHELATION_QUINOLONES_CATIONS", skip: "الارتباط بيحصل في المعدة، فمش بينطبق على الحقن.", reviewed: false },
+  {
+    rule: "CHELATION_THYROID_CATIONS",
+    oralOnly: true,
+    level: "care",
+    what: "الكالسيوم والحديد وأدوية الحموضة بيقللوا امتصاص دوا الغدة، فمفعوله بيضعف.",
+    advice: "خد دوا الغدة على الريق، وسيب 4 ساعات على الأقل بينه وبينهم.",
+    sources: [{ label: "levothyroxine", sec: "i", quote: "Administer THYQUIDITY at least 4 hours apart from these agents." }],
+    basis: "full",
+    reviewed: false,
+  },
+  { rule: "CHELATION_THYROID_CATIONS", skip: "الارتباط بيحصل في المعدة، فمش بينطبق على الحقن.", reviewed: false },
+  {
+    rule: "SULFONYLUREA_CYP_HYPOGLYCEMIA",
+    b: ["fluconazole"],
+    level: "high",
+    what: "السكر ممكن ينزل نزول شديد.",
+    advice: "بلّغ الطبيب قبل أول جرعة، وقيس السكر أكتر من المعتاد، وخلي معاك حاجة مسكّرة. علامات النزول: رعشة، عرق، دوخة.",
+    sources: [
+      { label: "fluconazole", sec: "i", quote: "Clinically significant hypoglycemia may be precipitated by the use of fluconazole with oral hypoglycemic agents; one fatality has been reported from hypoglycemia in association with combined fluconazole and glyburide use." },
+      { about: "gliclazide", title: "Gliclazide 80 mg, UK SmPC 4.5", url: `${EMC}7023/smpc`, quote: "beta-blockers, fluconazole, angiotensin converting enzyme inhibitors" },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  { rule: "SULFONYLUREA_CYP_HYPOGLYCEMIA", b: ["itraconazole"], skip: "النشرات اللي راجعتها بتسمّي الفلوكونازول والميكونازول بس، مش الإيتراكونازول.", reviewed: false },
+  // ------------------------------------------------------------------ two of the same group
+  {
+    rule: "SITAGLIPTIN_VILDAGLIPTIN",
+    level: "care",
+    what: "الاتنين من نفس مجموعة علاج السكر (DPP-4)، يعني علاج مكرر.",
+    advice: "غالباً واحد منهم بديل للتاني. اتأكد من الطبيب أنهي واحد تكمل عليه.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_NSAIDS",
+    b: ["aspirin"],
+    level: "high",
+    what: "خطر قرحة ونزيف المعدة بيزيد. والإيبوبروفين كمان ممكن يضعّف مفعول أسبرين القلب.",
+    advice: "لو بتاخد أسبرين للقلب ما توقفوش، واسأل الطبيب أو الصيدلي عن مسكن مناسب.",
+    sources: [
+      { label: "celecoxib", sec: "i", quote: "the concomitant use of an NSAID and aspirin was associated with a significantly increased incidence of GI adverse reactions as compared to use of the NSAID alone" },
+      { label: "ibuprofen", sec: "i", quote: "interference with the antiplatelet activity of aspirin when ibuprofen 400 mg, given three times daily, is administered with enteric-coated low-dose aspirin." },
+    ],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_NSAIDS",
+    level: "high",
+    what: "مسكنين من نفس المجموعة: خطر قرحة ونزيف المعدة بيزيد، من غير ما الألم يخف أكتر.",
+    advice: "خد مسكن واحد بس منهم.",
+    sources: [{ label: "diclofenac", sec: "i", quote: "Concomitant use of diclofenac with other NSAIDs or salicylates (e.g., diflunisal, salsalate) increases the risk of GI toxicity, with little or no increase in efficacy" }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_P2Y12_INHIBITORS",
+    level: "no",
+    what: "الاتنين بيمنعوا التجلط بنفس الطريقة، وخطر النزيف بيزيد.",
+    advice: "ما يتاخدوش مع بعض. كلّم طبيب القلب النهارده يحدد أنهي واحد، وما توقفش الاتنين من نفسك.",
+    sources: [{ label: "ticagrelor", sec: "d", quote: "Do not administer ticagrelor tablets with another oral P2Y 12 platelet inhibitor." }],
+    basis: "full",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_PPIS",
+    level: "care",
+    what: "الاتنين من نفس مجموعة أدوية الحموضة، يعني علاج مكرر.",
+    advice: "غالباً واحد يكفي. اسأل الطبيب أو الصيدلي أنهي واحد تكمل عليه.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_ACE_INHIBITORS",
+    level: "high",
+    what: "الاتنين من نفس مجموعة علاج الضغط، يعني جرعة مكررة: الضغط ممكن ينزل زيادة.",
+    advice: "غالباً واحد منهم بديل للتاني. راجع الطبيب أو الصيدلي قبل ما تكمل عليهم.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_ARBS",
+    level: "high",
+    what: "الاتنين من نفس مجموعة علاج الضغط، يعني جرعة مكررة: الضغط ممكن ينزل زيادة.",
+    advice: "غالباً واحد منهم بديل للتاني. راجع الطبيب أو الصيدلي قبل ما تكمل عليهم.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_BETA_BLOCKERS",
+    level: "high",
+    what: "الاتنين من نفس مجموعة أدوية القلب والضغط: ضربات القلب والضغط ممكن ينزلوا زيادة.",
+    advice: "غالباً واحد منهم بديل للتاني. راجع الطبيب، وما توقفش الاتنين فجأة.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_STATINS_CYP3A4",
+    level: "high",
+    what: "الاتنين من نفس مجموعة أدوية الكوليسترول، يعني جرعة مكررة، وألم العضلات احتماله بيزيد.",
+    advice: "غالباً واحد منهم بديل للتاني. راجع الطبيب أو الصيدلي.",
+    basis: "group",
+    reviewed: false,
+  },
+  {
+    rule: "DUP_CLASS_FLUOROQUINOLONES",
+    level: "high",
+    what: "الاتنين مضاد حيوي من نفس المجموعة، يعني علاج مكرر، والآثار الجانبية بتزيد.",
+    advice: "راجع الطبيب أو الصيدلي أنهي واحد المطلوب.",
+    basis: "group",
+    reviewed: false,
+  },
+  { rule: "DUP_CLASS_STATINS_OTHER", skip: "المجموعة فيها روزوفاستاتين بس، فاللي بيظهر هو «نفس المادة الفعالة».", reviewed: false },
+];
+
+/** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
+ *  before the label files are here. */
+export const LABEL_SETS: Readonly<Record<string, string>> = {
+  acetaminophen: "ba5a0286-3e0f-4bef-96e5-29d92f51f432",
+  aliskiren: "3dd61fa5-1620-4ebf-bbdb-ede29b92fce2",
+  allopurinol: "7f9ad8db-ae68-4a0c-b858-1e727bc98130",
+  amiodarone: "51a88e8e-da02-4b97-9e7e-442fbffd908d",
+  apixaban: "7be1f4c1-bb2f-4ded-ae9a-515d2a22f93e",
+  atorvastatin: "b0bbab86-6789-4ffb-8f84-ee91b69fdb34",
+  azathioprine: "59f3219f-898f-4d05-a430-c2b3f5255af1",
+  azithromycin: "943b9246-7733-44b1-875c-91d2ade78ac4",
+  bisoprolol: "6517d564-ea55-4084-a8ab-34fea548c24e",
+  carvedilol: "454054f1-0730-41b3-844a-c7b65f1b47c5",
+  celecoxib: "76f9bcb7-0e94-485f-816d-61d4e1ed24e0",
+  chlorpheniramine: "c948e612-a491-4ad0-adb9-cf31ef76e4d8",
+  ciprofloxacin: "acb03e72-ce94-58c5-e053-2a95a90a683a",
+  clarithromycin: "ba216276-b0bd-420a-9e0d-090bdfcc2460",
+  clopidogrel: "edae8df1-caf9-ff72-1304-5ae8b355f8e7",
+  colchicine: "4cdda5d9-e13b-4ed6-8787-8342314dfe89",
+  diclofenac: "70156824-e5dd-42b1-9b4f-a49acb28d316",
+  escitalopram: "4a1d5ca0-4098-4588-a45e-cddc81fcd840",
+  fluconazole: "91adb548-9875-47e9-8054-578ed8c7572e",
+  gabapentin: "f7c1fd34-d615-43a2-8989-898fe11f90df",
+  ibuprofen: "446e50f4-c662-4ce3-b976-033f68692689",
+  itraconazole: "23126370-8d6a-4027-bd8f-860e2776ba3a",
+  levofloxacin: "794d69ae-5e24-49c5-a9ba-096e9128e8ca",
+  levothyroxine: "028c0d6e-fb4c-4121-a8fb-340a2ef96371",
+  lisinopril: "4aa518e1-d989-1fde-e054-00144ff88e88",
+  meropenem: "b0075b72-c3cc-f844-e053-2a95a90a417f",
+  methotrexate: "6f14ced9-c16b-905a-e053-2a91aa0a031e",
+  metronidazole: "c239f6e3-6fde-47a9-801e-9d5be2b83de3",
+  moxifloxacin: "815d71cf-02de-4190-9bd1-3fdc67ef0f06",
+  pantoprazole: "510b7e0d-795b-4eea-a116-d17040a3d361",
+  prednisolone: "9318c0a1-6871-45b2-86b1-953ac88a915f",
+  propranolol: "9852f558-2b40-4640-813e-9b69ca0dcec1",
+  rivaroxaban: "d0e105f6-28f3-45ee-83bd-7d458835242b",
+  sertraline: "c9e89324-0834-4434-8168-b4f2fa1e0a08",
+  sildenafil: "3bb9363e-b28d-4019-8aae-539233dca214",
+  simvastatin: "871251c0-36a1-4a32-9eab-ff6c1e925ca9",
+  spironolactone: "0347c155-4164-46bb-a554-2d5b96489b6f",
+  tadalafil: "ff61b237-be8e-461b-8114-78c52a8ad0ae",
+  ticagrelor: "3225098b-3138-4aec-a866-de94c3006e8e",
+  tramadol: "6b0b95b2-ae4c-42e8-9f2e-bcdaffda62e2",
+  valproate: "1004e77e-b572-4d39-8ddd-5325612dad7b",
+  valsartan: "506ab3dd-c5eb-4755-ad10-bc116f4443c7",
+  verapamil: "60027309-1b7f-9c92-e063-6294a90a82d1",
+  warfarin: "ba65ae56-ca3b-4895-9938-1dde2c3d34bf",
+};
+
+/** The sources to show for these medicines: those about one of them; when none is, all of the rule's. */
+export function sourcesFor(g: GuideRule, ingredients: readonly string[]): readonly Source[] {
+  const all = g.sources ?? [];
+  const own = all.filter((s) => ingredients.includes(isLabelSource(s) ? s.label : s.about));
+  return own.length ? own : all;
+}
