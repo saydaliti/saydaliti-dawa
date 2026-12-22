@@ -79,7 +79,7 @@ const SKIN_LIQUID = /\bpaint\b|\d\s?%\s*(?:topical\s+)?sol(?:ution|n)?\b/i;
 
 export function guideCheck(drugs: readonly CheckDrug[], opts: { drafts?: boolean } = {}): GuideResult {
   const all: Item[] = drugs.map((raw, i) => {
-    const drug = { ...raw, ingredient: cleanIngredient(raw.ingredient) };
+    const drug = { ...raw, ingredient: cleanIngredient(raw.ingredient) ?? null };
     const name = [drug.nameEn, drug.nameAr].filter(Boolean).join(" ");
     return { drug, profile: resolveDrugProfile({ id: String(i), name, active_ingredient: drug.ingredient }, i), route: productRoute(drug.pack?.form, drug.nameEn || drug.nameAr) };
   });
