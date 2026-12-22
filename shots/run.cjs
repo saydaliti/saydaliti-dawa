@@ -21,3 +21,4 @@ const B = "http://localhost:8080/";
   }
   await br.close();
 })().catch((e) => log.push("FAILED " + e)).finally(() => fs.writeFileSync(`${out}/log.txt`, log.join("\n") + "\n"));
+// 2
