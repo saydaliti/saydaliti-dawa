@@ -1095,6 +1095,59 @@ export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
     reviewedBy: "د. هادي (صيدلي)",
     reviewedAt: "2026-12-22",
   },
+  {
+    // 74. ماريفان + سيبرو
+    // the label says «caution» and monitoring; high as with clarithromycin, approved so by هادي
+    rule: "WARFARIN_CIPROFLOXACIN",
+    a: ["warfarin"],
+    b: ["ciprofloxacin"],
+    level: "high",
+    what: "السيبرو ممكن يزوّد مفعول الوارفارين، وخطر النزيف يزيد.",
+    advice: "بلّغ الطبيب قبل أول جرعة، عشان يتابع INR طول الكورس وبعده بشوية.",
+    sources: [
+      { label: "ciprofloxacin", sec: "i", quote: "Warfarin Anticoagulant effect enhanced." },
+      { label: "ciprofloxacin", sec: "i", quote: "Monitor prothrombin time and INR frequently during and shortly after co- administration of ciprofloxacin with an oral anti-coagulant (for example, warfarin)." },
+      { label: "warfarin", sec: "i", quote: "Closely monitor INR when starting or stopping any antibiotic or antifungal in patients taking warfarin." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 75. ماريفان + زيثروماكس
+    rule: "WARFARIN_AZITHROMYCIN",
+    a: ["warfarin"],
+    b: ["azithromycin"],
+    level: "care",
+    what: "الزيثروماكس ممكن يزوّد مفعول الوارفارين. اللي وصل عنه بلاغات، والدراسة ما لقتش تأثير.",
+    advice: "بلّغ الطبيب، وتابع INR طول الكورس. لو ظهر نزيف أو كدمات من غير سبب، روح للطبيب فوراً.",
+    sources: [
+      { label: "azithromycin", sec: "i", quote: "Spontaneous postmarketing reports suggest that concomitant administration of azithromycin may potentiate the effects of oral anticoagulants such as warfarin, although the prothrombin time was not affected in the dedicated drug interaction study with azithromycin and warfarin." },
+      { label: "azithromycin", sec: "i", quote: "Prothrombin times should be carefully monitored while patients are receiving azithromycin and oral anticoagulants concomitantly." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 76. ماريفان + تافانيك أو أفالوكس
+    rule: "WARFARIN_QUINOLONES",
+    a: ["warfarin"],
+    b: ["levofloxacin", "moxifloxacin"],
+    level: "high",
+    what: "المضاد ده ممكن يزوّد مفعول الوارفارين، وخطر النزيف يزيد.",
+    advice: "بلّغ الطبيب قبل أول جرعة، عشان يتابع INR طول الكورس.",
+    sources: [
+      { label: "levofloxacin", sec: "i", quote: "Elevations of the prothrombin time in the setting of concurrent warfarin and levofloxacin use have been associated with episodes of bleeding." },
+      { label: "moxifloxacin", sec: "i", quote: "Fluoroquinolones, including moxifloxacin hydrochloride, have been reported to enhance the anticoagulant effects of warfarin or its derivatives in the patient population." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
 ];
 
 /** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
