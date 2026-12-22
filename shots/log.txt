@@ -1,7 +1,7 @@
 360 console Access to fetch at 'https://jdyjgwotsayajmvnrqip.supabase.co/functions/v1/dawa-ping' from origin 'http://localhost:8080' has been blocked by CORS policy: The 'Access-Control-Allow-Origin' header has a value 'https://dawa.saydaliti.site' that is not equal to the supplied origin. Have the server send the header with a valid value.
 360 console Failed to load resource: net::ERR_FAILED
 360 home overflow 0 y 0
-360 bell first visit: التنبيهات: 46 زيادة سعر «46» brand cut 3/0 h54
+360 bell first visit: التنبيهات: 46 زيادة سعر «46» brand cut 0/0 h54
 360 list overflow 0 y 0
 360 heads من 22-11-2026 لحد دلوقتي / نوفمبر 2026 rows 60
 360 after opening: «» kept [["dawa.alertsSeen","2026-12-22"]]
