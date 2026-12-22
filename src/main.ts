@@ -471,7 +471,7 @@ function changeRow(c: PriceChange): HTMLElement {
       "span",
       { class: "res-price" },
       h("span", { class: "was-now" }, h("s", { class: "old", title: "السعر القديم" }, priceText(c.step.old)), h("b", {}, priceText(c.step.now))),
-      h("span", { class: `chg ${c.step.now > c.step.old ? "up" : "down"}` }, `${diffText(c.step.old, c.step.now)} `, h("bdi", { dir: "ltr" }, changeText(d.change)))
+      h("span", { class: `chg ${c.step.now > c.step.old ? "up" : "down"}` }, `${diffText(c.step.old, c.step.now)} · `, h("bdi", { dir: "ltr" }, changeText(d.change)))
     )
   );
 }
@@ -1019,6 +1019,8 @@ function setIxIds(ids: string[], push: boolean): void {
 function route(): void {
   document.body.classList.toggle("in-rx", isRx());
   document.body.classList.toggle("in-ix", isIx());
+  // Back fires popstate and hashchange: the second call must not move the page again
+  const pcOpen = document.body.classList.contains("in-pc");
   document.body.classList.toggle("in-pc", isPc());
   if (isIx()) ixBtn.setAttribute("aria-current", "page");
   else ixBtn.removeAttribute("aria-current");
@@ -1038,8 +1040,10 @@ function route(): void {
     if (!state.pc.items && state.ready) send({ type: "changes", limit: state.pc.limit });
     if (!state.pc.items) renderPc();
     renderStatus();
-    window.scrollTo({ top: state.pc.y });
-    state.pc.y = 0;
+    if (!pcOpen) {
+      window.scrollTo({ top: state.pc.y });
+      state.pc.y = 0;
+    }
     return;
   }
   if (isRx()) {

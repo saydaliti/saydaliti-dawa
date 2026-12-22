@@ -456,6 +456,10 @@ body.in-rx .filters {
   text-align: start;
   cursor: pointer;
 }
+/* three tools in two columns: the last one takes its whole row */
+.tool-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .tool-card:hover {
   background: var(--row-hover);
 }
