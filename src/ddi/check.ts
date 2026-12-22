@@ -2,10 +2,10 @@
 // its entry of guide.ts. Pure (no page, no network): it works without the internet.
 // It also says what it could NOT check: a drug no rule knows, and a cream or eye drops (the rules are written for
 // medicines that reach the blood). No match is never «safe».
-import { productRoute, type Route } from "../fda/names";
+import { productIngredients, productRoute, type Route } from "../fda/names";
 import { analyzeDrugInteractions, classesOfIngredient, resolveDrugProfile, type ParsedDrugItem } from "./drug-interactions-core";
 import { CLINICAL_RULES, DRUG_CLASSES, DUPLICATE_CLASS_RULES, PAIR_RULES } from "./drug-interactions-db";
-import { GUIDE_RULES, LEVELS, type GuideRule, type Level } from "./guide";
+import { GUIDE_ONLY, GUIDE_RULES, LEVELS, type GuideRule, type Level } from "./guide";
 
 export interface CheckDrug {
   id: string;
@@ -127,6 +127,20 @@ export function guideCheck(drugs: readonly CheckDrug[], opts: { drafts?: boolean
     } else if (alert.id === "TRIPLE_WHAMMY") {
       put(alert.id, ENTRIES.get(alert.id)?.[0], having("ACE_INHIBITORS", "ARBS", "THIAZIDE_DIURETICS", "LOOP_DIURETICS", "NSAIDS"));
     } else if (!alert.id.startsWith("DUP_ING_")) missing.add(alert.id);
+  }
+
+  // the guide's own pairs (no rule in the engine): by ingredient, under any of its names
+  for (const g of GUIDE_ONLY) {
+    const has = (x: Item, list: readonly string[]) => x.profile.activeIngredients.some((i) => list.includes(i)) || productIngredients(x.drug.ingredient).some((names) => names.some((i) => list.includes(i)));
+    const alone = (x: Item) => productIngredients(x.drug.ingredient).length <= 1;
+    for (const A of items) {
+      if (!has(A, g.a) || (g.aAlone && !alone(A))) continue;
+      for (const B of items) {
+        if (A === B || !has(B, g.b)) continue;
+        const covered = [...found.values()].some((f) => f.entry.rule === g.notWith && (f.entry.reviewed || opts.drafts) && f.drugs.includes(A.drug.id) && f.drugs.includes(B.drug.id));
+        if (!covered) put(g.rule, g, [A, B]);
+      }
+    }
   }
 
   const findings = [...found.values()]
