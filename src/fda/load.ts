@@ -1,7 +1,8 @@
 // دليل الدواء — the FDA label files, from this site only (public/fda/, built from openFDA's download, CC0): the
 // page asks no other server. They are not in the offline copy (thousands of files): they need the internet, once
 // each, and then the browser keeps them.
-import type { FdaIndex, LabelFile } from "./match";
+import { withClasses } from "./classes";
+import { localRoute, type DosageFormScope, type FdaIndex, type LabelFile, type Resolved } from "./match";
 import { labelFile } from "./names";
 
 const BASE = new URL("./fda/", document.baseURI);
@@ -29,7 +30,7 @@ export function fdaIndex(): Promise<FdaIndex> {
     indexP = getJson(new URL("index.json", BASE)).then((x) => {
       const ix = x as FdaIndex | null;
       if (!ix || typeof ix !== "object" || !ix.keys) throw new FdaError("ملف النشرات مش متاح دلوقتي");
-      return ix;
+      return withClasses(ix);
     });
     indexP.catch(() => (indexP = null));
   }
@@ -58,5 +59,16 @@ export async function fdaLabels(keys: string[]): Promise<Map<string, LabelFile>>
     const l = got[i];
     if (l) out.set(k, l);
   });
+  return out;
+}
+
+/** The labels of a cream's or an eye drop's own form, where the ingredient has one beside its by-mouth label. */
+export async function localLabels(r: Resolved, scope: DosageFormScope, index: FdaIndex): Promise<Map<string, LabelFile>> {
+  const out = new Map<string, LabelFile>();
+  await Promise.all(r.parts.map(async ({ key }) => {
+    const route = key ? localRoute(index, key, scope) : null;
+    const l = key && route ? await fdaLabel(key, route) : null;
+    if (key && l) out.set(key, l);
+  }));
   return out;
 }

@@ -1,7 +1,7 @@
 // دليل الدواء — interactions and dosing from the FDA drug labels (openFDA, CC0). Pure functions (no page, no
 // network): which label belongs to a drug, where one label names another drug or its class, and the weight-based
 // dose arithmetic. Nothing here is a medical judgement: it only finds and shows the label's own words.
-import { comboKey, productIngredients, type Route } from "./names";
+import { comboKey, productIngredients, routeGroup, type Route } from "./names";
 
 export const ROUTE_AR: Record<Route, string> = {
   oral: "بالفم",
@@ -38,6 +38,19 @@ export interface FdaIndex {
   /** key → [0 = prescription label / 1 = OTC label, FDA class words of the ingredient, ways of taking it with a
    *  label (the first = the file <key>.json, the others <key>.<route>.json)] */
   keys: Record<string, [number, string[], string[]?]>;
+  /** the guide's own additions (classes.ts); صيدليتي's index has none */
+  more?: {
+    /** ingredient → class words that openFDA doesn't give */
+    classes: Readonly<Record<string, readonly string[]>>;
+    /** ingredient → other names of it */
+    names: Readonly<Record<string, readonly string[]>>;
+    /** ingredient → what sets it apart in its group, shown beside the group («MAO-B انتقائي») */
+    tags: Readonly<Record<string, string>>;
+    /** ingredients whose eye drops reach the blood enough to matter: group text is shown for them as for a tablet */
+    dropsReachBlood: ReadonlySet<string>;
+    /** is a sentence found by these class words really about this drug? */
+    keep: (about: string, from: string, section: SectionKey, sentence: string) => boolean;
+  };
 }
 
 /** public/fda/l/<key>.json: one label, only the sections the guide shows */
@@ -159,11 +172,20 @@ function matchRanges(s: string, pats: RegExp[]): Array<[number, number]> {
   return merged;
 }
 
+/** «dosage_form_scope»: reaches the blood, or stays on the skin / in the eye. */
+export type DosageFormScope = "systemic" | "topical" | "eye";
+/** «match_mode»: the label names the drug itself, or only its group (then the reader has to check the sentence). */
+export type MatchMode = "direct" | "warning";
+
 /** One drug of the interaction check, as the page knows it. */
 export interface IxDrug {
   id: string;
   title: string;
   resolved: Resolved;
+  /** the guide's own (scope.ts); صيدليتي sets none: every product is read as reaching the blood */
+  scope?: DosageFormScope;
+  /** ingredient key → the label of this product's own form (a cream's label, not the tablet's) */
+  ownLabels?: ReadonlyMap<string, LabelFile>;
 }
 
 export interface IxHit {
@@ -175,6 +197,8 @@ export interface IxHit {
   aboutIngredient: string;
   /** "name" = the label names it, "class" = the label names its FDA drug class */
   by: "name" | "class";
+  /** what sets the drug apart in its group (index.more.tags) */
+  tag?: string;
   section: SectionKey;
   mentions: Mention[];
   label: LabelFile;
@@ -188,6 +212,8 @@ export interface IxResult {
   unchecked: Array<{ drug: IxDrug; ingredient: string }>;
   /** pairs of drugs where no label names the other (nor its class) */
   quietPairs: Array<[IxDrug, IxDrug]>;
+  /** creams and eye drops for which some label text on their group was left out (it is about forms that reach the blood) */
+  scopeLeftOut?: IxDrug[];
 }
 
 /** The same ingredient in two of the drugs (needs no label: works without the internet too). */
@@ -204,15 +230,45 @@ export function duplicatesOf(drugs: IxDrug[]): IxResult["duplicates"] {
   return [...byIngredient.entries()].filter(([, ds]) => ds.length > 1).map(([ingredient, ds]) => ({ ingredient, drugs: ds }));
 }
 
+export const matchMode = (hit: Pick<IxHit, "by">): MatchMode => (hit.by === "name" ? "direct" : "warning");
+
+/** The label's own words that say a skin or an eye form is meant too. */
+const SAYS_FORM: Readonly<Record<Exclude<DosageFormScope, "systemic">, RegExp>> = {
+  topical: /\btopical|\bcreams?\b|\bointments?\b|\btransdermal|\bdermal|\bvaginal|applied to the skin/i,
+  eye: /\bophthalmic|\bocular\b|\beye\s?-?drops?\b|\bintraocular|\btwo topical/i,
+};
+/** The route file of a skin or eye product's own label, when the key has one beside its by-mouth label. */
+export function localRoute(index: FdaIndex, key: string, scope: DosageFormScope): Route | null {
+  const routes = index.keys[key]?.[2] ?? [];
+  const want: Route[] = scope === "eye" ? ["ophthalmic"] : scope === "topical" ? ["topical", "vaginal", "otic"] : [];
+  const found = want.find((r) => routes.includes(r));
+  return found && routes[0] !== found ? found : null;
+}
+/** A cortisone foam or eye injection filed as «topical / ophthalmic» carries the tablets' interaction text: not one of these. */
+const isLocalLabel = (l: LabelFile) => ["topical", "ophthalmic", "otic", "vaginal"].includes(routeGroup(l.route)) && !/amphotericin B/i.test(l.sec.i ?? "");
+
+/** Text on a whole group is about medicines that reach the blood: for a cream or eye drops only when it says so, or
+ *  when the label read is the one of a skin or eye product. */
+function inScope(from: IxDrug, about: IxDrug, label: LabelFile, sentence: string, dropReaches: boolean): boolean {
+  const says = (d: IxDrug) => !d.scope || d.scope === "systemic" || SAYS_FORM[d.scope].test(sentence);
+  if (/\btwo topical\b/i.test(sentence) && [from, about].some((d) => !d.scope || d.scope === "systemic")) return false;
+  // drops that reach the blood: not by a sentence on tablets («oral beta-adrenergic blocking agents may be beneficial»), or one
+  // that gives a beta-blocker as a treatment («with therapeutic doses of a beta-blocker»)
+  const drop = dropReaches && about.scope === "eye" && !/\boral\s+beta|therapeutic doses|negative chronotropic therapy/i.test(sentence);
+  return (drop || says(about)) && (says(from) || isLocalLabel(label));
+}
+
 /** All pairs of the chosen drugs, both directions, every section that can carry an interaction. */
 export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<string, LabelFile>): IxResult {
   const hits: IxHit[] = [];
   const unchecked: IxResult["unchecked"] = drugs.flatMap((d) => (d.resolved.combo ? [] : d.resolved.parts.filter((p) => !p.key).map((p) => ({ drug: d, ingredient: p.name }))));
   const duplicates = duplicatesOf(drugs);
   const quietPairs: IxResult["quietPairs"] = [];
+  const leftOut = new Set<IxDrug>();
   for (let x = 0; x < drugs.length; x++) {
     for (let y = x + 1; y < drugs.length; y++) {
       const before = hits.length;
+      let hidden: IxDrug[] = [];
       for (const [A, B] of [
         [drugs[x], drugs[y]],
         [drugs[y], drugs[x]],
@@ -220,8 +276,10 @@ export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<
         const sources = labelSources(A, labels);
         for (const bp of B.resolved.parts) {
           if (A.resolved.parts.some((ap) => (ap.key ?? ap.name) === (bp.key ?? bp.name))) continue; // a duplicate, said above
-          const nameTerms = [...new Set([...bp.names, bp.name])].filter((t) => t.length >= 4);
+          const id = bp.key ?? bp.name;
+          const nameTerms = [...new Set([...bp.names, bp.name, ...(index.more?.names[id] ?? [])])].filter((t) => t.length >= 4);
           const classTerms = bp.key ? index.keys[bp.key]?.[1] ?? [] : [];
+          const moreTerms = [...(index.more?.classes[id] ?? [])];
           for (const { ingredient, label } of sources) {
             for (const section of IX_SECTIONS) {
               const text = label.sec[section];
@@ -231,16 +289,25 @@ export function checkInteractions(drugs: IxDrug[], index: FdaIndex, labels: Map<
                 hits.push({ from: A, fromIngredient: ingredient, about: B, aboutIngredient: bp.name, by: "name", section, mentions: byName, label });
                 continue;
               }
-              const byClass = findMentions(text, classTerms);
-              if (byClass.length) hits.push({ from: A, fromIngredient: ingredient, about: B, aboutIngredient: bp.name, by: "class", section, mentions: byClass, label });
+              const local = [A, B].filter((d) => d.scope && d.scope !== "systemic");
+              let byClass = findMentions(text, classTerms, local.length ? 60 : 4);
+              if (!byClass.length && moreTerms.length) byClass = findMentions(text, moreTerms, 60).filter((m) => index.more!.keep(id, label.k, section, m.text));
+              if (local.length && byClass.length) {
+                const reaches = B.scope === "eye" && Boolean(index.more?.dropsReachBlood.has(id));
+                byClass = byClass.filter((m) => inScope(A, B, label, m.text, reaches) && (!reaches || index.more!.keep(id, label.k, section, m.text)));
+                if (!byClass.length) hidden = local;
+              }
+              byClass = byClass.slice(0, 4);
+              if (byClass.length) hits.push({ from: A, fromIngredient: ingredient, about: B, aboutIngredient: bp.name, by: "class", ...(index.more?.tags[id] ? { tag: index.more.tags[id] } : {}), section, mentions: byClass, label });
             }
           }
         }
       }
+      if (!hits.slice(before).some((h) => h.by === "class")) hidden.forEach((d) => leftOut.add(d));
       if (hits.length === before) quietPairs.push([drugs[x], drugs[y]]);
     }
   }
-  return { hits, duplicates, unchecked, quietPairs };
+  return { hits, duplicates, unchecked, quietPairs, ...(leftOut.size ? { scopeLeftOut: [...leftOut] } : {}) };
 }
 
 /** The labels to read for a drug: the combination's own label when there is one, else each ingredient's. */
@@ -252,7 +319,7 @@ export function labelSources(d: IxDrug, labels: Map<string, LabelFile>): Array<{
   }
   for (const p of d.resolved.parts) {
     if (!p.key) continue;
-    const l = labels.get(p.key);
+    const l = d.ownLabels?.get(p.key) ?? labels.get(p.key);
     if (l && !out.some((o) => o.label === l)) out.push({ ingredient: p.name, label: l });
   }
   return out;

@@ -1,8 +1,9 @@
 // دليل الدواء — what the page shows from the FDA labels: the «الجرعة والنشرة» tab of a drug card (the label's own
 // dosing text + a weight calculator) and the result of «فحص التداخلات». DOM nodes and textContent only.
 import type { Drug } from "../core/catalog";
-import { fdaIndex, fdaLabel, fdaLabels, FdaError } from "./load";
+import { fdaIndex, fdaLabel, fdaLabels, FdaError, localLabels } from "./load";
 import { productRoute } from "./names";
+import { dosageFormScope } from "./scope";
 import { leafletSummary, otcUnitNote } from "./summary";
 import { autoCalculator } from "../dose/view";
 import { guideCheck, type Finding } from "../ddi/check";
@@ -17,6 +18,7 @@ import {
   duplicatesOf,
   IX_SECTIONS,
   labelSources,
+  matchMode,
   neededKeys,
   readableText,
   resolveProduct,
@@ -244,13 +246,17 @@ function countText(n: number): string {
 
 const STRONG: ReadonlySet<SectionKey> = new Set(["b", "c", "n"]);
 
-function hitBlock(hit: IxHit): HTMLElement {
+/** Over the text of a label that names only the group: the reader checks that the sentence is about this drug. */
+const GROUP_NOTE = "النشرة بتتكلم عن المجموعة، اقرا الجملة واتأكد إنها تخص الدوا";
+
+function hitBlock(hit: IxHit, note = false): HTMLElement {
   const strong = STRONG.has(hit.section);
-  const what = hit.by === "name" ? h("span", {}, "بتذكر ", h("bdi", { dir: "ltr" }, hit.aboutIngredient)) : h("span", {}, "بتذكر مجموعة ", h("bdi", { dir: "ltr" }, hit.aboutIngredient), " (مش بالاسم)");
+  const what = hit.by === "name" ? h("span", {}, "بتذكر ", h("bdi", { dir: "ltr" }, hit.aboutIngredient)) : h("span", {}, "بتذكر مجموعة ", h("bdi", { dir: "ltr" }, hit.aboutIngredient), hit.tag ? ` (${hit.tag})` : "", " (مش بالاسم)");
   return h(
     "div",
     { class: `ix-hit${strong ? " strong" : ""}` },
     h("p", { class: "ix-line" }, h("span", { class: `badge ${strong ? "danger" : "warn"}` }, SECTION_TITLES[hit.section]), " نشرة ", h("bdi", { dir: "ltr" }, hit.fromIngredient), " ", what),
+    note ? h("p", { class: "fda-warn ix-group-note", role: "note" }, GROUP_NOTE) : null,
     ...hit.mentions.map(marked),
     h("p", { class: "small" }, sourceLink(hit.label))
   );
@@ -330,7 +336,9 @@ export function interactionsResult(v: IxView): HTMLElement {
     for (const key of new Set([...rules.keys(), ...hits.keys()])) {
       const list = [...(hits.get(key) ?? [])].sort((x, y) => IX_SECTIONS.indexOf(x.section) - IX_SECTIONS.indexOf(y.section) || (x.by === y.by ? 0 : x.by === "name" ? -1 : 1));
       const mine = rules.get(key) ?? [];
-      const quotes = list.map(hitBlock);
+      // once for the pair, over the first text that names only the group
+      const firstGroup = list.findIndex((x) => matchMode(x) === "warning");
+      const quotes = list.map((x, i) => hitBlock(x, i === firstGroup));
       parts.push(
         h(
           "section",
@@ -353,11 +361,12 @@ export function interactionsResult(v: IxView): HTMLElement {
           h("h3", {}, "ما لقيناش كلام عنهم"),
           // the names keep left-to-right order inside the Arabic list (a «dir=ltr» item would put its bullet outside the page)
           h("ul", {}, ...quiet.map(([a, b]) => h("li", {}, h("bdi", { dir: "ltr" }, `${a.title}  +  ${b.title}`)))),
-          h("p", { class: "muted small" }, "لسه مفيش عندنا تحذير بالعربي عنهم، والنشرات مش بتذكرهم مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل، فاسأل الصيدلي أو الطبيب.")
+          h("p", { class: "muted small" }, `لسه مفيش عندنا تحذير بالعربي عنهم، والنشرات مش بتذكرهم مع بعض ${r?.scopeLeftOut?.length ? "بالاسم" : "بالاسم أو بالمجموعة"}. ده مش معناه إن مفيش تداخل، فاسأل الصيدلي أو الطبيب.`)
         )
       );
     }
     if (ar.local.length) parts.push(h("p", { class: "fda-warn" }, "ده موضعي: ", names(pick(ar.local)), ". تحذيراتنا بالعربي للأدوية اللي بتتاخد بالفم أو حقن أو لبوس، فما اتفحصش بيها."));
+    if (r?.scopeLeftOut?.length) parts.push(h("p", { class: "fda-warn" }, "النشرات فيها كلام عن مجموعة ", names(pick(r.scopeLeftOut.map((d) => d.id))), "، بس عن الأشكال اللي بتوصل الدم. ده كريم أو قطرة، فما عرضناهوش. ده مش معناه إن مفيش تداخل، فاسأل الصيدلي أو الطبيب."));
     if (ar.unknown.length) parts.push(h("p", { class: "fda-warn" }, "تحذيراتنا بالعربي مش بتغطي: ", names(pick(ar.unknown)), ". اسأل الصيدلي."));
     if (r?.unchecked.length) {
       parts.push(h("p", { class: "fda-warn" }, "مفيش نشرة FDA لـ ", h("bdi", { dir: "ltr" }, [...new Set(r.unchecked.map((u) => u.ingredient))].join("، ")), "، فمتفحصتش فيها. لو فيها مادة مهمة راجعها بنفسك."));
@@ -370,7 +379,11 @@ export function interactionsResult(v: IxView): HTMLElement {
   void (async () => {
     try {
       const index = await fdaIndex();
-      const drugs: IxDrug[] = v.drugs.map((d) => ({ id: d.id, title: titleOf(d), resolved: resolveProduct(d.ingredient, index) }));
+      const drugs: IxDrug[] = await Promise.all(v.drugs.map(async (d) => {
+        const resolved = resolveProduct(d.ingredient, index);
+        const scope = dosageFormScope({ nameEn: d.nameEn, nameAr: d.nameAr, form: d.pack?.form, ingredients: resolved.parts.flatMap((p) => (p.key ? [p.key] : [])) });
+        return { id: d.id, title: titleOf(d), resolved, scope, ownLabels: scope === "systemic" ? undefined : await localLabels(resolved, scope, index) };
+      }));
       const labels = await fdaLabels(neededKeys(drugs));
       if (v.isCurrent()) render(checkInteractions(drugs, index, labels), null);
     } catch (e) {
