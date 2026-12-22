@@ -5,6 +5,8 @@ import { fdaIndex, fdaLabel, fdaLabels, FdaError } from "./load";
 import { productRoute } from "./names";
 import { leafletSummary, otcUnitNote } from "./summary";
 import { autoCalculator } from "../dose/view";
+import { guideCheck, type Finding } from "../ddi/check";
+import { isLabelSource, LABEL_SETS, LEVEL_AR, LEVELS, sourcesFor as ruleSources, type Source } from "../ddi/guide";
 import {
   checkInteractions,
   DAILYMED,
@@ -12,6 +14,7 @@ import {
   doseCalc,
   doseCheck,
   DOSE_SECTIONS,
+  duplicatesOf,
   IX_SECTIONS,
   labelSources,
   neededKeys,
@@ -23,6 +26,7 @@ import {
   type DoseError,
   type IxDrug,
   type IxHit,
+  type IxResult,
   type LabelFile,
   type Mention,
   type SectionKey,
@@ -257,67 +261,121 @@ export interface IxView {
   isCurrent: () => boolean;
 }
 
-/** The result of the check, filled in when the labels are here. */
+const titleOf = (d: Drug) => d.nameEn || d.nameAr || d.id;
+/** the names keep left-to-right order inside an Arabic line */
+const names = (list: Drug[], between = "، ") => h("bdi", { dir: "ltr" }, list.map(titleOf).join(between));
+
+function sourceLine(s: Source): HTMLElement {
+  const name = isLabelSource(s) ? `نشرة FDA: ${s.label}` : s.title;
+  const href = isLabelSource(s) ? `${DAILYMED}${LABEL_SETS[s.label]}` : s.url;
+  return h("li", {}, h("a", { class: "fda-src", href, target: "_blank", rel: "noopener noreferrer" }, h("bdi", {}, name)), h("p", { class: "fda-quote", dir: "ltr", lang: "en" }, s.quote));
+}
+
+/** One rule in Arabic: the level in words (never by color alone), what can happen, what to do, the source. */
+function ruleBlock(f: Finding, drugs: Drug[]): HTMLElement {
+  const g = f.entry;
+  const sources = ruleSources(g, drugs.flatMap((d) => resolveProduct(d.ingredient, null).parts.flatMap((p) => p.names)));
+  return h(
+    "div",
+    { class: `ix-rule lv-${g.level}` },
+    h("p", { class: "ix-line" }, h("span", { class: "badge" }, LEVEL_AR[g.level]), " ", h("b", {}, g.what)),
+    h("p", { class: "ix-do" }, g.advice),
+    sources.length
+      ? h("details", { class: "ix-src" }, h("summary", {}, "المصدر"), h("ul", {}, ...sources.map(sourceLine)))
+      : h("p", { class: "muted small" }, g.basis === "group" ? "الأساس: الاتنين من نفس المجموعة." : "الدليل على التداخل ده محدود.")
+  );
+}
+
+const CAUTION = "ما توقفش دوا الطبيب كاتبه من نفسك، اسأله هو أو الصيدلي الأول. واللي مش ظاهر هنا مش معناه إنه آمن.";
+
+/** The result of the check: our rules in Arabic at once (no internet needed), then the labels' own words when they are here. */
 export function interactionsResult(v: IxView): HTMLElement {
   const box = h("div", { class: "ix-result", "aria-live": "polite" });
   if (v.drugs.length < 2) {
     box.append(h("p", { class: "muted" }, "ضيف دوائين أو أكتر عشان نفحص التداخلات بينهم."));
     return box;
   }
-  box.append(h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفحص النشرات…"));
+  const byId = new Map(v.drugs.map((d) => [d.id, d]));
+  const pick = (ids: readonly string[]) => v.drugs.filter((d) => ids.includes(d.id));
+  const pairKey = (ids: readonly string[]) => v.drugs.filter((d) => ids.includes(d.id)).map((d) => d.id).join("|");
+  const ar = guideCheck(v.drugs, { drafts: SHOW_DRAFTS });
+
+  const render = (r: IxResult | null, status: HTMLElement | null): void => {
+    const parts: Child[] = [];
+    const duplicates = r ? r.duplicates : duplicatesOf(v.drugs.map((d) => ({ id: d.id, title: titleOf(d), resolved: resolveProduct(d.ingredient, null) })));
+    const rules = new Map<string, Finding[]>();
+    for (const f of ar.findings) rules.set(pairKey(f.drugs), [...(rules.get(pairKey(f.drugs)) ?? []), f]);
+    const hits = new Map<string, IxHit[]>();
+    for (const hit of r?.hits ?? []) {
+      const key = pairKey([hit.from.id, hit.about.id]);
+      hits.set(key, [...(hits.get(key) ?? []), hit]);
+    }
+
+    const counts = LEVELS.map((l) => [LEVEL_AR[l], ar.findings.filter((f) => f.entry.level === l).length] as const).filter(([, n]) => n > 0);
+    const strongCount = (r?.hits ?? []).filter((x) => STRONG.has(x.section)).length;
+    const labelText = r?.hits.length ? `النشرات فيها ${countText(r.hits.length)}${strongCount ? `، منهم ${strongCount} في التحذيرات المهمة أو موانع الاستعمال` : ""}.` : "";
+    const nothing = !ar.findings.length && !duplicates.length && !r?.hits.length;
+    if (counts.length) parts.push(h("p", { class: "ix-sum" }, counts.map(([l, n]) => `${l}: ${n}`).join(" · ")));
+    else if (duplicates.length) parts.push(h("p", { class: "ix-sum" }, "فيه مادة فعالة مكررة."));
+    else if (labelText) parts.push(h("p", { class: "ix-sum" }, labelText));
+    else if (nothing && r) parts.push(h("p", { class: "ix-sum" }, "ما لقيناش تحذير مكتوب، وده مش معناه إنهم آمنين مع بعض."));
+    if (!nothing || r) parts.push(h("p", { class: "ix-caution", role: "note" }, CAUTION));
+
+    for (const dup of duplicates) {
+      parts.push(
+        h("div", { class: "ix-hit strong" }, h("p", { class: "ix-line" }, h("span", { class: "badge danger" }, "نفس المادة الفعالة"), " ", h("bdi", { dir: "ltr" }, dup.ingredient), " موجودة في: ", names(dup.drugs.map((d) => byId.get(d.id)).filter((d): d is Drug => Boolean(d)), "  +  "), ". خلي بالك من الجرعة الزيادة."))
+      );
+    }
+    // pairs with a rule first (the most serious on top), then pairs that only the labels speak of
+    for (const key of new Set([...rules.keys(), ...hits.keys()])) {
+      const list = [...(hits.get(key) ?? [])].sort((x, y) => IX_SECTIONS.indexOf(x.section) - IX_SECTIONS.indexOf(y.section) || (x.by === y.by ? 0 : x.by === "name" ? -1 : 1));
+      const mine = rules.get(key) ?? [];
+      const quotes = list.map(hitBlock);
+      parts.push(
+        h(
+          "section",
+          { class: "ix-pair" },
+          h("h3", { dir: "ltr" }, pick(key.split("|")).map(titleOf).join("  +  ")),
+          mine.length ? null : h("p", { class: "muted small" }, "لسه مفيش تحذير بالعربي عندنا عن الأدوية دي مع بعض. ده كلام النشرة بالإنجليزي، راجعه مع الصيدلي أو الطبيب."),
+          ...mine.map((f) => ruleBlock(f, pick(f.drugs))),
+          // under a rule the English text is one tap away; with no rule it is all there is, so it is open
+          mine.length && quotes.length ? h("details", { class: "ix-label" }, h("summary", {}, `كلام النشرة بالإنجليزي (${countText(list.length)})`), ...quotes) : null,
+          ...(mine.length ? [] : quotes)
+        )
+      );
+    }
+    const quiet = (r?.quietPairs ?? []).filter(([a, b]) => !rules.has(pairKey([a.id, b.id])));
+    if (quiet.length) {
+      parts.push(
+        h(
+          "section",
+          { class: "ix-pair quiet" },
+          h("h3", {}, "ما لقيناش كلام عنهم"),
+          // the names keep left-to-right order inside the Arabic list (a «dir=ltr» item would put its bullet outside the page)
+          h("ul", {}, ...quiet.map(([a, b]) => h("li", {}, h("bdi", { dir: "ltr" }, `${a.title}  +  ${b.title}`)))),
+          h("p", { class: "muted small" }, "لسه مفيش عندنا تحذير بالعربي عنهم، والنشرات مش بتذكرهم مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل، فاسأل الصيدلي أو الطبيب.")
+        )
+      );
+    }
+    if (ar.local.length) parts.push(h("p", { class: "fda-warn" }, "ده موضعي: ", names(pick(ar.local)), ". تحذيراتنا بالعربي للأدوية اللي بتتاخد بالفم أو حقن أو لبوس، فما اتفحصش بيها."));
+    if (ar.unknown.length) parts.push(h("p", { class: "fda-warn" }, "تحذيراتنا بالعربي مش بتغطي: ", names(pick(ar.unknown)), ". اسأل الصيدلي."));
+    if (r?.unchecked.length) {
+      parts.push(h("p", { class: "fda-warn" }, "مفيش نشرة FDA لـ ", h("bdi", { dir: "ltr" }, [...new Set(r.unchecked.map((u) => u.ingredient))].join("، ")), "، فمتفحصتش فيها. لو فيها مادة مهمة راجعها بنفسك."));
+    }
+    parts.push(status);
+    box.replaceChildren(...parts.filter((x): x is Node => Boolean(x)));
+  };
+
+  render(null, h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيفحص النشرات…"));
   void (async () => {
     try {
       const index = await fdaIndex();
-      const drugs: IxDrug[] = v.drugs.map((d) => ({ id: d.id, title: d.nameEn || d.nameAr || d.id, resolved: resolveProduct(d.ingredient, index) }));
+      const drugs: IxDrug[] = v.drugs.map((d) => ({ id: d.id, title: titleOf(d), resolved: resolveProduct(d.ingredient, index) }));
       const labels = await fdaLabels(neededKeys(drugs));
-      if (!v.isCurrent()) return;
-      const r = checkInteractions(drugs, index, labels);
-      const parts: Child[] = [];
-      const pairs = new Map<string, IxHit[]>();
-      for (const hit of r.hits) {
-        const key = [hit.from.id, hit.about.id].sort().join("|");
-        const list = pairs.get(key) ?? [];
-        list.push(hit);
-        pairs.set(key, list);
-      }
-      const strongCount = r.hits.filter((x) => STRONG.has(x.section)).length;
-      parts.push(
-        h(
-          "p",
-          { class: "ix-sum" },
-          r.hits.length || r.duplicates.length
-            ? `لقينا ${countText(r.hits.length + r.duplicates.length)}${strongCount ? `، منهم ${strongCount} في التحذيرات المهمة أو موانع الاستعمال` : ""}.`
-            : "النشرات مش بتذكر أي دواء من دول مع التاني."
-        )
-      );
-      for (const dup of r.duplicates) {
-        parts.push(
-          h("div", { class: "ix-hit strong" }, h("p", { class: "ix-line" }, h("span", { class: "badge danger" }, "نفس المادة الفعالة"), " ", h("bdi", { dir: "ltr" }, dup.ingredient), " موجودة في: ", dup.drugs.map((d) => d.title).join(" و "), ". خلي بالك من الجرعة الزيادة."))
-        );
-      }
-      for (const list of pairs.values()) {
-        const [a, b] = [list[0].from, list[0].about].sort((x, y) => v.drugs.findIndex((d) => d.id === x.id) - v.drugs.findIndex((d) => d.id === y.id));
-        list.sort((x, y) => IX_SECTIONS.indexOf(x.section) - IX_SECTIONS.indexOf(y.section) || (x.by === y.by ? 0 : x.by === "name" ? -1 : 1));
-        parts.push(h("section", { class: "ix-pair" }, h("h3", { dir: "ltr" }, `${a.title}  +  ${b.title}`), ...list.map(hitBlock)));
-      }
-      if (r.quietPairs.length) {
-        parts.push(
-          h(
-            "section",
-            { class: "ix-pair quiet" },
-            h("h3", {}, "مفيش ذكر في النشرات"),
-            // the names keep left-to-right order inside the Arabic list (a «dir=ltr» item would put its bullet outside the page)
-            h("ul", {}, ...r.quietPairs.map(([a, b]) => h("li", {}, h("bdi", { dir: "ltr" }, `${a.title}  +  ${b.title}`)))),
-            h("p", { class: "muted small" }, "النشرات مش بتذكر الدوائين دول مع بعض بالاسم أو بالمجموعة. ده مش معناه إن مفيش تداخل.")
-          )
-        );
-      }
-      if (r.unchecked.length) {
-        parts.push(h("p", { class: "fda-warn" }, "مفيش نشرة FDA لـ ", h("bdi", { dir: "ltr" }, [...new Set(r.unchecked.map((u) => u.ingredient))].join("، ")), "، فمتفحصتش. لو فيها مادة مهمة راجعها بنفسك."));
-      }
-      box.replaceChildren(...parts.filter((x): x is Node => Boolean(x)));
+      if (v.isCurrent()) render(checkInteractions(drugs, index, labels), null);
     } catch (e) {
-      if (v.isCurrent()) box.replaceChildren(h("p", { class: "error" }, errorText(e)));
+      // without the internet our own rules stay on the page
+      if (v.isCurrent()) render(null, h("p", { class: "error" }, errorText(e)));
     }
   })();
   return box;

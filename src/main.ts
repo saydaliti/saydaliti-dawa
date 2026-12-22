@@ -860,7 +860,7 @@ function renderIx(): void {
   // big screen: the list being built on one side, the result beside it
   ixBox.replaceChildren(
     h("h1", { class: "rx-title" }, "فحص التداخلات"),
-    h("p", { class: "fda-note", role: "note" }, "بيدوّر في نشرة كل دواء على أي ذكر للدواء التاني أو مجموعته. ", FDA_NOTE),
+    h("p", { class: "fda-note", role: "note" }, "بيدوّر على تحذيرات معروفة، وفي نشرة كل دواء على أي ذكر للدواء التاني أو مجموعته. ", FDA_NOTE),
     h(
       "div",
       { class: "ix-grid" },
