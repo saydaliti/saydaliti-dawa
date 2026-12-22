@@ -96,7 +96,7 @@ a {
     gap: 5px;
   }
   .top .btn.small {
-    padding-inline: 9px;
+    padding-inline: 7px;
   }
 }
 
@@ -456,10 +456,6 @@ body.in-rx .filters {
   text-align: start;
   cursor: pointer;
 }
-/* three tools in two columns: the last one takes its whole row */
-.tool-card:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-}
 .tool-card:hover {
   background: var(--row-hover);
 }
@@ -572,7 +568,58 @@ body.in-rx .filters {
 .price-line .old {
   color: var(--muted);
 }
-/* ---------------- «حركة الأسعار»: the card's block + the list page (#pc) ---------------- */
+/* ---------------- «حركة الأسعار»: the bell, the card's block, the bell's page (#pc) ---------------- */
+.top .bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.bell-n {
+  position: absolute;
+  top: -7px;
+  inset-inline-start: -7px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.bell-n[hidden] {
+  display: none;
+}
+.pc-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.pc-tabs button {
+  border: var(--edge-w) solid var(--edge);
+  background: #fff;
+  color: var(--text);
+  border-radius: 999px;
+  padding: 7px 6px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.pc-tabs button[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+.pc-tabs button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.pc-empty {
+  margin-top: 16px;
+}
 .moves {
   margin: 0 0 12px;
   padding: 10px 12px;
