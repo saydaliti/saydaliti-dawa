@@ -14,7 +14,7 @@ const SHAPES: Record<string, Shape[]> = {
   phone: [["rect", 7, 2.5, 10, 19, 2], ["path", "M11 18h2"]],
   database: [["ellipse", 12, 6, 7, 3], ["path", "M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"], ["path", "M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"]],
   tag: [["path", "M3 12V4h8l10 10-8 8z"], ["circle", 7.5, 8.5, 1.5]],
-  trend: [["path", "M3 17l6-6 4 4 8-8"], ["path", "M15 7h6v6"]],
+  bell: [["path", "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"], ["path", "M10 21h4"]],
   offline: [["path", "M3 3l18 18"], ["path", "M8.5 8.6A7 7 0 0 0 6 14a4 4 0 0 0 4 4h8"], ["path", "M12 6a6 6 0 0 1 6 6 3 3 0 0 1 2.2 5"]],
   doc: [["path", "M6 2h9l4 4v16H6z"], ["path", "M14 2v5h5"], ["path", "M9 12h7"], ["path", "M9 16h7"]],
   back: [["path", "M5 12h14"], ["path", "M13 6l6 6-6 6"]],

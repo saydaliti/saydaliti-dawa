@@ -1,8 +1,8 @@
 // دليل الدواء — the page. Everything is built with DOM nodes and textContent (no HTML from data), no inline styles
-// (CSP). Addresses: «#q=…» (a search, replaced while typing), «#pc» (the latest price changes) and «#d=<id>» (a drug card, a new history step, so the
+// (CSP). Addresses: «#q=…» (a search, replaced while typing), «#pc» (the bell: price changes + new products) and «#d=<id>» (a drug card, a new history step, so the
 // phone's Back button returns to the results). The search itself runs in the worker (src/worker.ts).
 import "./styles.css";
-import type { Attribution, Drug, PriceChange, PriceMoves, PriceStep, RxLine, SearchField, SimilarGroup } from "./core/catalog";
+import type { Alerts, Attribution, Drug, NewProduct, PriceChange, PriceMoves, PriceStep, RxLine, SearchField, SimilarGroup } from "./core/catalog";
 import { plusBreaks, svgIcon } from "./icons";
 import { versionDate } from "./core/data";
 import { changeText, diffText, monthText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
@@ -14,6 +14,7 @@ import { cairoDate } from "./rx-rules";
 import { currentCode, forgetCode, requestSubscription, saveCode, SUB_DEAD, SUB_PANEL } from "./rx/sub";
 import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 import { pingDevice } from "./core/ping";
+import { markSeen, seenVersion } from "./core/seen";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
@@ -69,8 +70,19 @@ const state = {
     results: [] as Drug[],
     searched: "",
   },
-  /** «آخر تغييرات الأسعار» (#pc); y = where the list was left when a drug was opened from it */
-  pc: { items: null as PriceChange[] | null, total: 0, limit: PAGE, y: 0 },
+  /** the bell (#pc); seen = the data version this browser had opened before this visit (what is «new» stays marked until
+   *  the page is loaded again); y = where the list was left when a drug was opened from it */
+  pc: {
+    seen: seenVersion(),
+    opened: false,
+    alerts: null as Alerts | null,
+    items: null as PriceChange[] | null,
+    total: 0,
+    products: { total: 0, items: [] as NewProduct[] },
+    tab: null as "prices" | "products" | null,
+    limit: PAGE,
+    y: 0,
+  },
   rx: {
     phase: "idle" as "idle" | "preview" | "reading" | "done" | "error",
     image: null as ShrunkImage | null,
@@ -125,6 +137,7 @@ function onWorker(m: FromWorker): void {
     state.attribution = m.attribution;
     renderStatus();
     renderFooterData();
+    send({ type: "alerts", seen: state.pc.seen });
     // the home screen shows the number of products
     if (!state.query.trim() && !currentId()) renderResults();
     if (pendingRx) {
@@ -155,10 +168,17 @@ function onWorker(m: FromWorker): void {
     const kept = state.ix.ids.filter((id) => state.ix.drugs.has(id));
     if (kept.length !== state.ix.ids.length) setIxIds(kept, false);
     else renderIx();
+  } else if (m.type === "alerts") {
+    state.pc.alerts = m.alerts;
+    renderBell();
   } else if (m.type === "changes") {
     state.pc.items = Array.isArray(m.items) ? m.items : [];
     state.pc.total = Number(m.total) || 0;
+    state.pc.products = m.products;
+    state.pc.alerts = m.alerts;
+    if (!state.pc.tab) state.pc.tab = !m.alerts.increases && m.alerts.products ? "products" : "prices";
     renderPc();
+    pcSeen();
   } else if (m.type === "rx") {
     if (m.seq !== lastRxSeq) return;
     state.rx.lines = Array.isArray(m.lines) ? m.lines : [];
@@ -198,11 +218,14 @@ const searchInput = h("input", {
 const statusLine = h("p", { id: "status", class: "status", role: "status", "aria-live": "polite" });
 const installBtn = h("button", { type: "button", class: "btn small install", "aria-label": "ثبّت الدليل على الموبايل" }, svgIcon("phone", 16), h("span", { class: "long" }, "ثبّت على الموبايل"), h("span", { class: "short" }, "ثبّت"));
 const reloadBtn = h("button", { type: "button", class: "btn small reload", "aria-label": "إعادة تحميل الدليل", title: "إعادة تحميل" }, svgIcon("refresh", 16));
+// «التنبيهات»: how many price increases and new products this device has not seen; opens the list
+const bellCount = h("span", { class: "bell-n", "aria-hidden": "true" });
+const bell = h("a", { class: "btn small bell", href: "#pc", "aria-label": "التنبيهات", title: "التنبيهات" }, svgIcon("bell", 18), bellCount);
 const resultsBox = h("section", { class: "results", "aria-label": "نتائج البحث" });
 const detailBox = h("section", { class: "detail", "aria-label": "بيانات الدواء" });
 const rxBox = h("section", { class: "rxbox", "aria-label": "قراءة الروشتة", "aria-live": "polite" });
 const ixBox = h("section", { class: "ixbox", "aria-label": "فحص التداخلات" });
-const pcBox = h("section", { class: "pcbox", "aria-label": "آخر تغييرات الأسعار" });
+const pcBox = h("section", { class: "pcbox", "aria-label": "التنبيهات" });
 const layout = h("div", { class: "layout" }, resultsBox, detailBox, rxBox, ixBox, pcBox);
 const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "rx-file", tabindex: -1, "aria-hidden": "true" });
 const footerData = h("div", { class: "data-note" });
@@ -218,7 +241,7 @@ function shell(): HTMLElement {
       h("img", { src: "./logo-mark.png", alt: "", width: 38, height: 38 }),
       h("span", { class: "brand-text" }, h("span", { class: "brand-name" }, "دليل الدواء"))
     ),
-    h("div", { class: "row nowrap" }, installBtn, reloadBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
+    h("div", { class: "row nowrap" }, bell, installBtn, reloadBtn, h("a", { class: "btn small cta", href: TRIAL_URL, target: "_blank", rel: "noopener", "aria-label": "جرّب برنامج صيدليتي" }, h("span", { class: "long" }, "جرّب برنامج صيدليتي"), h("span", { class: "short" }, "جرّب صيدليتي")))
   );
   const form = h(
     "form",
@@ -340,7 +363,7 @@ function renderResults(): void {
   resultsBox.replaceChildren(h("div", { class: "list-box" }, ...state.results.map((d) => resultRow(d, current))), more ?? "");
 }
 
-// the tools: «فحص التداخلات» (a page), «اقرأ روشتة» (the camera / a photo) and «آخر تغييرات الأسعار» (a page)
+// the two tools: «فحص التداخلات» (a page) and «اقرأ روشتة» (the camera / a photo)
 function toolCards(): HTMLElement {
   const rx = h(
     "button",
@@ -355,13 +378,7 @@ function toolCards(): HTMLElement {
     h("span", { class: "tool-ic" }, svgIcon("swap", 26)),
     h("span", { class: "tool-t" }, h("b", {}, "فحص التداخلات الدوائية"), h("small", {}, "ضيف أدوية الروشتة وشوف اللي بينها"))
   );
-  const pc = h(
-    "a",
-    { class: "tool-card", href: "#pc" },
-    h("span", { class: "tool-ic" }, svgIcon("trend", 26)),
-    h("span", { class: "tool-t" }, h("b", {}, "آخر تغييرات الأسعار"), h("small", {}, "السعر كان كام وبقى كام"))
-  );
-  return h("div", { class: "tool-cards" }, ix, rx, pc);
+  return h("div", { class: "tool-cards" }, ix, rx);
 }
 
 function featureStrip(): HTMLElement {
@@ -476,36 +493,92 @@ function changeRow(c: PriceChange): HTMLElement {
   );
 }
 
-function renderPc(): void {
-  const p = state.pc;
-  const parts: Child[] = [h("h1", { class: "rx-title" }, "آخر تغييرات الأسعار")];
-  if (!p.items) {
-    pcBox.replaceChildren(...(parts as Node[]), h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز القايمة…"));
-    return;
-  }
-  parts.push(h("p", { class: "fda-note", role: "note" }, "التاريخ هو يوم ما قوايم الأسعار سجّلت التغيير، مش تاريخ قرار رسمي. راجع السعر على العلبة."));
-  if (!p.items.length) parts.push(h("p", { class: "muted" }, "مفيش تغييرات مسجلة."));
+function productRow(n: NewProduct): HTMLElement {
+  return h(
+    "a",
+    { class: "res", href: `#d=${encodeURIComponent(n.drug.id)}` },
+    h("span", { class: "res-main" }, drugName(n.drug), h("span", { class: "meta" }, "اتضاف ", dateEl(n.version))),
+    h("span", { class: "res-price" }, h("b", {}, priceText(n.drug.price)))
+  );
+}
+
+/** the number on the bell: nothing at zero, «99+» above that */
+function renderBell(): void {
+  const a = state.pc.alerts;
+  const n = a && !state.pc.opened ? a.increases + a.products : 0;
+  bellCount.textContent = n > 99 ? "99+" : n ? String(n) : "";
+  bellCount.hidden = !n;
+  const parts = a && n ? [a.increases ? `${nf.format(a.increases)} زيادة سعر` : "", a.products ? `${nf.format(a.products)} صنف جديد` : ""].filter(Boolean) : [];
+  bell.setAttribute("aria-label", parts.length ? `التنبيهات: ${parts.join("، ")}` : "التنبيهات");
+}
+
+/** the bell was opened: this browser has seen this data version (kept in this browser only) */
+function pcSeen(): void {
+  if (!isPc() || !state.pc.items) return;
+  state.pc.opened = true;
+  markSeen(state.version);
+  renderBell();
+}
+
+/** «جديد عليك» first (on the first open: since a day, and it says which), then by month / period */
+function pcSections<T extends { fresh: boolean }>(items: T[], row: (x: T) => HTMLElement, group: (x: T) => { key: string; head: () => HTMLElement }): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const since = state.pc.alerts?.since;
   let title = "";
   let box: HTMLElement | null = null;
-  for (const c of p.items) {
-    const key = c.step.from ? `${c.step.from}/${c.step.day}` : c.step.day.slice(0, 7);
-    if (key !== title || !box) {
-      title = key;
+  for (const x of items) {
+    const g = x.fresh ? { key: "fresh", head: () => (since ? h("h2", {}, "من ", dateEl(since), " لحد دلوقتي") : h("h2", {}, "جديد من آخر مرة")) } : group(x);
+    if (g.key !== title || !box) {
+      title = g.key;
       box = h("div", { class: "list-box" });
-      const head = c.step.from ? h("h2", {}, "بين ", dateEl(c.step.from), " و", dateEl(c.step.day), h("small", {}, "اليوم بالظبط مش معروف")) : h("h2", {}, monthText(c.step.day));
-      parts.push(h("section", { class: "pc-group" }, head, box));
+      out.push(h("section", { class: `pc-group${x.fresh ? " fresh" : ""}` }, g.head(), box));
     }
-    box.append(changeRow(c));
+    box.append(row(x));
   }
-  if (p.total > p.items.length) {
-    const more = h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(p.total - p.items.length)} كمان)`);
+  return out;
+}
+
+function renderPc(): void {
+  const p = state.pc;
+  const title = h("h1", { class: "rx-title" }, "التنبيهات");
+  if (!p.items) {
+    pcBox.replaceChildren(title, h("p", { class: "muted" }, h("span", { class: "spin", "aria-hidden": "true" }), "بيجهّز القايمة…"));
+    return;
+  }
+  const onProducts = p.tab === "products";
+  const count = (n: number | undefined) => (n ? ` (${nf.format(n)})` : "");
+  const tab = (key: "prices" | "products", label: string) => {
+    const b = h("button", { type: "button", "aria-pressed": p.tab === key ? "true" : "false" }, label);
+    b.addEventListener("click", () => {
+      p.tab = key;
+      renderPc();
+    });
+    return b;
+  };
+  const parts: Node[] = [title, h("div", { class: "pc-tabs", role: "group", "aria-label": "نوع التنبيه" }, tab("prices", `الأسعار${count(p.alerts?.increases)}`), tab("products", `أصناف جديدة${count(p.alerts?.products)}`))];
+  if (onProducts) {
+    if (!p.products.items.length) parts.push(h("p", { class: "muted pc-empty" }, "مفيش أصناف جديدة لسه. أي صنف يتضاف للدليل هيظهر هنا."));
+    parts.push(...pcSections(p.products.items, productRow, (n) => ({ key: n.version.slice(0, 7), head: () => h("h2", {}, monthText(n.version)) })));
+  } else {
+    parts.push(h("p", { class: "fda-note", role: "note" }, "التاريخ هو يوم ما قوايم الأسعار سجّلت التغيير، مش تاريخ قرار رسمي. راجع السعر على العلبة."));
+    if (!p.items.length) parts.push(h("p", { class: "muted" }, "مفيش تغييرات مسجلة."));
+    parts.push(
+      ...pcSections(p.items, changeRow, ({ step }) => ({
+        key: step.from ? `${step.from}/${step.day}` : step.day.slice(0, 7),
+        head: () => (step.from ? h("h2", {}, "بين ", dateEl(step.from), " و", dateEl(step.day), h("small", {}, "اليوم بالظبط مش معروف")) : h("h2", {}, monthText(step.day))),
+      }))
+    );
+  }
+  const left = onProducts ? p.products.total - p.products.items.length : p.total - p.items.length;
+  if (left > 0) {
+    const more = h("button", { type: "button", class: "btn more" }, `عرض المزيد (${nf.format(left)} كمان)`);
     more.addEventListener("click", () => {
       p.limit += PAGE;
-      send({ type: "changes", limit: p.limit });
+      send({ type: "changes", limit: p.limit, seen: p.seen });
     });
     parts.push(more);
   }
-  pcBox.replaceChildren(...(parts as Node[]));
+  pcBox.replaceChildren(...parts);
 }
 
 // «صور الدواء على جوجل»: a plain link (opens Google Images in a new tab; the page itself asks Google for nothing)
@@ -1036,9 +1109,12 @@ function route(): void {
     window.scrollTo({ top: 0 });
     return;
   }
+  if (isPc()) bell.setAttribute("aria-current", "page");
+  else bell.removeAttribute("aria-current");
   if (isPc()) {
-    if (!state.pc.items && state.ready) send({ type: "changes", limit: state.pc.limit });
+    if (!state.pc.items && state.ready) send({ type: "changes", limit: state.pc.limit, seen: state.pc.seen });
     if (!state.pc.items) renderPc();
+    else pcSeen();
     renderStatus();
     if (!pcOpen) {
       window.scrollTo({ top: state.pc.y });
