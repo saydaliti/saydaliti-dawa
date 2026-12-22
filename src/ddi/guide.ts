@@ -20,7 +20,7 @@ export const LEVEL_AR: Record<Level, string> = { no: "ممنوع مع بعض", h
 /** A sentence of a label the site carries: public/fda/l/<label>.json, section `sec`, word for word. */
 export interface LabelSource {
   label: string;
-  sec: "b" | "c" | "i" | "a" | "d";
+  sec: "b" | "c" | "i" | "a" | "d" | "g";
   quote: string;
 }
 /** An official page outside the site's files. The test can't open it: هادي checks it on the link. */
@@ -30,6 +30,8 @@ export interface PageSource {
   title: string;
   url: string;
   quote: string;
+  /** the quote's language when it is not English */
+  lang?: string;
 }
 export type Source = LabelSource | PageSource;
 export const isLabelSource = (s: Source): s is LabelSource => "label" in s;
@@ -63,6 +65,9 @@ export interface GuideRule {
 const STRONG_3A4 = ["clarithromycin", "itraconazole"] as const;
 const OPIOIDS = ["tramadol", "codeine", "pholcodine"] as const;
 const EMC = "https://www.medicines.org.uk/emc/product/";
+
+/** QT medicines whose labels ask for caution, not to avoid the pair */
+const QT_CAUTION = ["azithromycin", "levofloxacin", "fluconazole", "ondansetron", "amitriptyline"] as const;
 
 export const GUIDE_RULES: readonly GuideRule[] = [
   // ------------------------------------------------------------------ nitrates
@@ -221,14 +226,18 @@ export const GUIDE_RULES: readonly GuideRule[] = [
     reviewedAt: "2026-12-22",
   },
   {
+    // 3. the leaflet: pyrazolones interact with oral anticoagulants; how far metamizole does is not established
     rule: "WARFARIN_DIPYRONE",
-    level: "high",
-    what: "فيه احتمال إن خطر النزيف يزيد. الدراسات عليه قليلة.",
-    advice: "اسأل الطبيب أو الصيدلي الأول، وما تكررش المسكن من نفسك.",
-    sources: [],
+    level: "care",
+    what: "الديبيرون ممكن يأثر على مفعول الوارفارين. الدليل عليه قليل ومش محسوم.",
+    advice: "اسأل الطبيب أو الصيدلي الأول. لو أخدتهم مع بعض، تابع INR، وما تكررش المسكن من نفسك.",
+    sources: [
+      { about: "dipyrone", title: "نشرة Algominal (ميتاميزول، شركة Krka، سلوفينيا) 4.5", url: "https://www.krka.si/_assets/Algominal-PI_Text095123_2-SI-SmPC.pdf", quote: "Znano je, da lahko učinkovine iz pirazolonske skupine povzročijo interakcije s peroralnimi antikoagulanti, … V kolikšni meri takšne interakcije povzroča metamizol, ni ugotovljeno.", lang: "sl" },
+    ],
     basis: "part",
-    doubt: "ما لقيتش مصدر رسمي يحسمه. القاعدة في صيدليتي مبنية على بحث واحد بيقول إن أهميته مش محسومة. ده يشمل بوسكوبان كومبوزيتم.",
-    reviewed: false,
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
   },
   {
     rule: "WARFARIN_PARACETAMOL",
@@ -327,18 +336,85 @@ export const GUIDE_RULES: readonly GuideRule[] = [
     reviewedAt: "2026-12-22",
   },
   {
+    // 5د. the label says itraconazole raises other medicines' levels, not that it prolongs QT itself: only the label's
+    // English text shows. With amiodarone it is said below (that label names the azoles).
     rule: "QT_SYNERGY",
+    a: ["itraconazole"],
+    b: ["escitalopram", "moxifloxacin", "ciprofloxacin", "clarithromycin", "clomipramine", ...QT_CAUTION],
+    skip: "نشرة الإيتراكونازول بتقول إنه بيرفع نسبة أدوية تانية، ومش بتقول إنه بيطوّل QT بنفسه. هادي وافق إن التحذير ما يظهرش هنا.",
+    reviewed: false,
+  },
+  {
+    // 5أ. the UK SmPC forbids it and names these groups in 4.5; the FDA label doesn't: هادي chose the stricter
+    rule: "QT_SYNERGY",
+    a: ["escitalopram"],
+    b: ["amiodarone", "moxifloxacin", "amitriptyline", "clomipramine"],
+    level: "no",
+    what: "الاتنين بيأثروا على كهربية القلب (QT)، وممكن يحصل اضطراب خطير في ضربات القلب.",
+    advice: "ما يتاخدوش مع بعض. ارجع للطبيب يختار بديل، وما توقفش دوا الاكتئاب أو القلب فجأة من نفسك.",
+    sources: [
+      { about: "escitalopram", title: "Cipralex، النشرة البريطانية 4.3", url: `${EMC}4307/smpc`, quote: "Escitalopram is contraindicated together with medicinal products that are known to prolong the QT interval" },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 5ب. one of the two has a label that says «avoid»
+    rule: "QT_SYNERGY",
+    a: ["amiodarone", "moxifloxacin", "ciprofloxacin", "clarithromycin", "clomipramine"],
     level: "high",
     what: "الاتنين ممكن يأثروا على كهربية القلب (QT). الخطر أعلى مع مرض القلب أو نقص البوتاسيوم أو كبر السن.",
-    advice: "اسأل الطبيب أو الصيدلي قبل ما تجمع بينهم. لو حصل خفقان أو دوخة شديدة أو إغماء، روح الطوارئ.",
+    advice: "النشرة بتقول تجنبهم مع بعض. اسأل الطبيب أو الصيدلي عن بديل. لو حصل خفقان أو دوخة شديدة أو إغماء، روح الطوارئ.",
     sources: [
-      { label: "ciprofloxacin", sec: "i", quote: "Drugs Known to Prolong QT Interval Avoid Use" },
-      { label: "sertraline", sec: "i", quote: "Avoid the concomitant use of drugs known to prolong the QTc interval." },
       { label: "amiodarone", sec: "i", quote: "Avoid coadministration of amiodarone with other antiarrhythmics and drugs known to prolong the QT interval." },
+      { label: "moxifloxacin", sec: "g", quote: "moxifloxacin hydrochloride should be avoided in patients taking drugs that can result in prolongation of the QT interval" },
+      { label: "ciprofloxacin", sec: "i", quote: "Drugs Known to Prolong QT Interval Avoid Use" },
+      { about: "clarithromycin", title: "نشرة FDA: clarithromycin 5.2", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ba216276-b0bd-420a-9e0d-090bdfcc2460", quote: "Avoid clarithromycin in the following patients: … patients receiving drugs known to prolong the QT interval" },
+      { about: "clomipramine", title: "Clomipramine 25 mg، النشرة البريطانية 4.4", url: `${EMC}2550/smpc`, quote: "concomitant administration of drugs that can prolong the QTc interval should be avoided" },
+      { about: "escitalopram", title: "Cipralex، النشرة البريطانية 4.3", url: `${EMC}4307/smpc`, quote: "Escitalopram is contraindicated together with medicinal products that are known to prolong the QT interval" },
     ],
-    basis: "part",
-    doubt: "قاعدة واسعة: بتجمع 13 دوا مع بعض بنفس الدرجة. النشرات بتقول «تجنب» لبعضهم بس، زي السيبروفلوكساسين والأميودارون. صيدليتي بيقول «ممنوع». هل «خطير» مناسبة لأزواج زي أزيثرومايسين مع أوندانسيترون؟",
-    reviewed: false,
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 5ب too: the UK SmPC speaks of every QT medicine, without naming these
+    rule: "QT_SYNERGY",
+    a: ["escitalopram"],
+    b: ["azithromycin", "levofloxacin", "fluconazole", "ondansetron"],
+    level: "high",
+    what: "الاتنين ممكن يأثروا على كهربية القلب (QT). الخطر أعلى مع مرض القلب أو نقص البوتاسيوم أو كبر السن.",
+    advice: "النشرة بتقول تجنبهم مع بعض. اسأل الطبيب أو الصيدلي عن بديل. لو حصل خفقان أو دوخة شديدة أو إغماء، روح الطوارئ.",
+    sources: [
+      { about: "escitalopram", title: "Cipralex، النشرة البريطانية 4.3", url: `${EMC}4307/smpc`, quote: "Escitalopram is contraindicated together with medicinal products that are known to prolong the QT interval" },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 5ج. the labels say «caution»; «بدرجة أقل» is our reading of that
+    rule: "QT_SYNERGY",
+    a: QT_CAUTION,
+    b: QT_CAUTION,
+    level: "care",
+    what: "كل واحد منهم ممكن يأثر على كهربية القلب (QT) بدرجة أقل، والتأثير ممكن يزيد مع بعض.",
+    advice: "بلّغ الطبيب لو عندك مرض في القلب أو نقص بوتاسيوم أو سنك كبير. لو حصل خفقان أو دوخة شديدة أو إغماء، روح الطوارئ.",
+    sources: [
+      { about: "azithromycin", title: "نشرة FDA: azithromycin 5.4", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=943b9246-7733-44b1-875c-91d2ade78ac4", quote: "Providers should consider the risk of QT prolongation which can be fatal when weighing the risks and benefits of azithromycin for at-risk groups" },
+      { label: "levofloxacin", sec: "g", quote: "precaution should be taken when using levofloxacin with concomitant drugs that can result in prolongation of the QT interval" },
+      { about: "fluconazole", title: "نشرة FDA: fluconazole، Precautions", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=91adb548-9875-47e9-8054-578ed8c7572e", quote: "Some azoles, including fluconazole, have been associated with prolongation of the QT interval on the electrocardiogram." },
+      { about: "ondansetron", title: "Ondansetron 4 mg، النشرة البريطانية 4.5", url: `${EMC}10159/smpc`, quote: "Use of ondansetron with QT prolonging drugs may result in additional QT prolongation" },
+      { about: "amitriptyline", title: "Amitriptyline 50 mg، النشرة البريطانية 4.5", url: `${EMC}100842/smpc`, quote: "may increase the likelihood of ventricular arrhythmias when taken with tricyclic antidepressants." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
   },
   // ------------------------------------------------------------------ serotonin + sedation
   {
