@@ -47,7 +47,7 @@ export function cardButton(d: Drug): HTMLElement | null {
   return b;
 }
 
-const HINT = { pharmacy: "اكتب اسم الصيدلية الأول.", dose: "اكتب الجرعة الأول.", times: "اكتب المواعيد الأول." } as const;
+const HINT = { pharmacy: "اكتب اسم الصيدلية الأول.", dose: "اكتب الجرعة الأول.", ml: "اكتب الجرعة بالمللي: زوّد «مل» أو «سم» بعد الرقم.", times: "اكتب المواعيد الأول." } as const;
 
 function openCard(d: Drug): void {
   const found = cardFor(d, { drafts: showsDrafts() });
@@ -60,7 +60,13 @@ function openCard(d: Drug): void {
   const body = h("div", { class: "pcard-body" });
   const sheet = h("dialog", { class: "sheet pcard-sheet", "aria-labelledby": "pcard-title" }, h("div", { class: "pcard-top" }, title, x), body);
   x.addEventListener("click", () => sheet.close());
-  sheet.addEventListener("close", () => sheet.remove());
+  // the page moved to another medicine (a link, «back»): its card must not stay over it
+  const moved = () => sheet.close();
+  window.addEventListener("hashchange", moved);
+  sheet.addEventListener("close", () => {
+    window.removeEventListener("hashchange", moved);
+    sheet.remove();
+  });
 
   // the card as the patient gets it
   const doseBox = h("div", { class: "pcard-dose" });
@@ -84,7 +90,7 @@ function openCard(d: Drug): void {
       doseBox.replaceChildren(h("b", {}, "الجرعة: "), "زي ما الطبيب أو الصيدلي قال لك.");
       return;
     }
-    const need = missing({ ...typed, pharmacy: "x" });
+    const need = missing({ ...typed, pharmacy: "x" }, found.form);
     doseBox.className = `pcard-dose${need ? " todo" : ""}`;
     doseBox.replaceChildren(h("small", {}, "الجرعة اللي كتبها الصيدلي"), ...doseRows(typed).map(([k, v]) => h("p", {}, `${k}: `, v ? h("bdi", {}, v) : "لسه ما اتكتبتش")));
   };
@@ -99,10 +105,10 @@ function openCard(d: Drug): void {
 
   /** says what is missing and goes to it; true = the card is complete */
   const ready = (): boolean => {
-    const need = missing(typed);
+    const need = missing(typed, found.form);
     if (!need) return true;
     msg.textContent = HINT[need];
-    inputs[need].focus();
+    inputs[need === "ml" ? "dose" : need].focus();
     return false;
   };
   const changed = () => {
@@ -182,7 +188,7 @@ function openCard(d: Drug): void {
       body.replaceChildren(
         h("div", { class: "pcard-form" },
           field("pharmacy", "اسم الصيدلية (بيتكتب مرة واحدة)", ""),
-          field("dose", "الجرعة", "زي ما في الروشتة"),
+          field("dose", found.form === "liq" ? "الجرعة بالمللي (مل)" : "الجرعة", "زي ما في الروشتة"),
           field("times", "المواعيد", "زي ما في الروشتة"),
           field("days", "المدة (لو محددة)", "")
         ),
