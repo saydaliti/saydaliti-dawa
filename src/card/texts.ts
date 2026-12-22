@@ -6,9 +6,14 @@
 //   • never a dose, a number of tablets, times or days of treatment: the pharmacist types them. A limit printed for
 //     everyone («not more than 7 days without your doctor») is a warning, not a dose.
 //   • every line has its source, quoted. `note` = what is NOT word for word from the source, or what هادي should decide.
-//   • the words fit ONE way of taking it: tablets / capsules swallowed whole. Syrups, suppositories, effervescent,
+//   • the words fit ONE way of taking it: tablets / capsules swallowed whole, or a child's syrup. Drops, suppositories, effervescent,
 //     chewable and dissolving tablets, and products with a second ingredient get no card (match.ts).
 // The site never shows the sources or the notes: they are for the review file.
+
+import { CARD_TEXTS_2 } from "./texts2";
+
+/** tablets, capsules, or a syrup / suspension by mouth (not drops: another measure) */
+export type CardForm = "tab" | "cap" | "liq";
 
 /** UK patient leaflets (PIL) and SmPCs on the emc, by a short name */
 export const PAGES = {
@@ -38,6 +43,40 @@ export const PAGES = {
   gliclazide: "https://www.medicines.org.uk/emc/files/pil.1321.pdf",
   levothyroxine: "https://www.medicines.org.uk/emc/files/pil.5683.pdf",
   prednisolone: "https://www.medicines.org.uk/emc/files/pil.2427.pdf",
+  paracetamolSyrup: "https://www.medicines.org.uk/emc/files/pil.4108.pdf",
+  ibuprofenSyrup: "https://www.medicines.org.uk/emc/files/pil.4560.pdf",
+  coamoxiclavSyrup: "https://www.medicines.org.uk/emc/files/pil.10038.pdf",
+  azithromycinSyrup: "https://www.medicines.org.uk/emc/files/pil.3006.pdf",
+  cetirizineSyrup: "https://www.medicines.org.uk/emc/files/pil.10246.pdf",
+  warfarin: "https://www.medicines.org.uk/emc/files/pil.2803.pdf",
+  warfarin2: "https://www.medicines.org.uk/emc/files/pil.3064.pdf",
+  glimepiride: "https://www.medicines.org.uk/emc/files/pil.10742.pdf",
+  rosuvastatin: "https://www.medicines.org.uk/emc/files/pil.13463.pdf",
+  pregabalin: "https://www.medicines.org.uk/emc/product/13402/pil",
+  etoricoxib: "https://www.medicines.org.uk/emc/files/pil.10651.pdf",
+  levofloxacin: "https://www.medicines.org.uk/emc/files/pil.12153.pdf",
+  gabapentin: "https://www.medicines.org.uk/emc/files/pil.9544.pdf",
+  sildenafil: "https://www.medicines.org.uk/emc/files/pil.13550.pdf",
+  tadalafil: "https://www.medicines.org.uk/emc/files/pil.100511.pdf",
+  inegy: "https://www.medicines.org.uk/emc/files/pil.3872.pdf",
+  levetiracetam: "https://www.medicines.org.uk/emc/files/pil.3984.pdf",
+  rivaroxaban: "https://www.medicines.org.uk/emc/product/2793/pil",
+  quetiapine: "https://www.medicines.org.uk/emc/files/pil.7553.pdf",
+  vardenafil: "https://www.medicines.org.uk/emc/files/pil.11396.pdf",
+  escitalopram: "https://www.medicines.org.uk/emc/files/pil.10853.pdf",
+  moxifloxacin: "https://www.medicines.org.uk/emc/files/pil.11701.pdf",
+  montelukast: "https://www.medicines.org.uk/emc/files/pil.13555.pdf",
+  omeprazole: "https://www.medicines.org.uk/emc/files/pil.100313.pdf",
+  aripiprazole: "https://www.medicines.org.uk/emc/files/pil.7076.pdf",
+  ketoprofen: "https://www.medicines.org.uk/emc/files/pil.2756.pdf",
+  risperidone: "https://www.medicines.org.uk/emc/files/pil.8208.pdf",
+  fexofenadine: "https://www.medicines.org.uk/emc/files/pil.3488.pdf",
+  fexofenadine2: "https://www.medicines.org.uk/emc/files/pil.101960.pdf",
+  apixaban: "https://www.medicines.org.uk/emc/files/pil.101542.pdf",
+  dapoxetine: "https://emc.medicines.org.uk/emc/files/pil.1269.pdf",
+  // FDA labels that are not in the site's own files
+  vonoprazan: "https://www.accessdata.fda.gov/drugsatfda_docs/label/2025/215151s009lbl.pdf",
+  fexofenadineUs: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b5ce28f8-f6c3-4113-9317-e1c98e5030ef",
 } as const;
 export type PageKey = keyof typeof PAGES;
 
@@ -50,7 +89,7 @@ export interface CardLine {
   /** for the review only (Arabic) */
   note?: string;
   /** this line only for this form of the product */
-  only?: "tab" | "cap";
+  only?: CardForm;
 }
 
 export interface CardText {
@@ -60,13 +99,17 @@ export interface CardText {
   ingredients: readonly string[];
   /** the name in the review file */
   name: string;
-  forms: readonly ("tab" | "cap")[];
+  forms: readonly CardForm[];
   /** plain = not a slow-release product, slow = only a slow-release one, any = both */
   release: "plain" | "slow" | "any";
   /** its lines don't say «swallow», so a tablet that melts on the tongue gets it too */
   melts?: true;
   /** only up to this strength of one tablet, in mg */
   maxMg?: number;
+  /** only from this strength of one tablet, in mg */
+  minMg?: number;
+  /** a medicine for men: no line on pregnancy */
+  men?: true;
   use: CardLine;
   how: readonly CardLine[];
   care: readonly CardLine[];
@@ -81,6 +124,8 @@ export interface CardText {
 
 /** On every card (written by us, no source: general safety) */
 export const EVERY_CARD = "لو حامل أو بترضّعي، أو بتاخد أدوية تانية، قول للصيدلي قبل ما تبدأ.";
+export const EVERY_SYRUP = "لو طفلك عنده مرض مزمن، أو بياخد أدوية تانية، قول للصيدلي قبل ما تبدأ.";
+export const EVERY_MAN = "لو بتاخد أدوية تانية، قول للصيدلي قبل ما تبدأ.";
 
 const NO_DOUBLE = "وما تاخدش جرعتين مع بعض.";
 
@@ -572,4 +617,5 @@ export const CARD_TEXTS: readonly CardText[] = [
     reviewedBy: "د. هادي (صيدلي)",
     reviewedAt: "2026-12-22",
   },
+  ...CARD_TEXTS_2,
 ];

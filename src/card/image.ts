@@ -1,14 +1,14 @@
 // دليل الدواء — «كارت المريض» as a picture (PNG), drawn on the phone itself: nothing is uploaded to make it.
 import { CREDIT, SITE, doseRows, sectionsOf, tidyTyped, type CardDrug, type Typed } from "./match";
 import { nameParts } from "../core/format";
-import type { CardText } from "./texts";
+import type { CardForm, CardText } from "./texts";
 
 const W = 1080;
 const PAD = 56;
 const FONT = (bold: boolean, px: number) => `${bold ? 700 : 400} ${px}px Cairo, Tahoma, sans-serif`;
 const COLORS = { brand: "#224e35", mint: "#81f8b8", soft: "#e3f8ec", text: "#14261c", muted: "#5a6e64", danger: "#b3261e", dangerSoft: "#fdeceb" };
 
-export async function drawCard(d: CardDrug, found: { text: CardText; form: "tab" | "cap" }, typed: Typed): Promise<Blob> {
+export async function drawCard(d: CardDrug, found: { text: CardText; form: CardForm }, typed: Typed): Promise<Blob> {
   // the page's own font must be there before anything is measured
   await Promise.all([400, 700].map((w) => document.fonts?.load(`${w} 40px Cairo`, "كارت Aa1"))).catch(() => undefined);
   const canvas = document.createElement("canvas");
