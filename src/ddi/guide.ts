@@ -1148,6 +1148,95 @@ export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
     reviewedBy: "د. هادي (صيدلي)",
     reviewedAt: "2026-12-22",
   },
+  {
+    // 77. ماريفان + أوجمنتين أو أي أموكسيسيلين
+    // the label speaks of oral anticoagulants as a group; amoxicillin alone has the same words
+    rule: "WARFARIN_AMOXICILLIN",
+    a: ["warfarin"],
+    b: ["amoxicillin"],
+    level: "care",
+    what: "الأموكسيسيلين ممكن يزوّد مفعول الوارفارين، فـ INR يعلى.",
+    advice: "بلّغ الطبيب، وتابع INR طول الكورس. الطبيب ممكن يعدّل جرعة الوارفارين.",
+    sources: [
+      { label: "amoxicillin+clavulanate", sec: "i", quote: "Abnormal prolongation of prothrombin time (increased international normalized ratio [INR]) has been reported in patients receiving amoxicillin and oral anticoagulants." },
+      { label: "amoxicillin+clavulanate", sec: "i", quote: "Adjustments in the dose of oral anticoagulants may be necessary to maintain the desired level of anticoagulation." },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 78. ماريفان + فيبرامايسين
+    // the label speaks of the tetracyclines and of anticoagulants as groups
+    rule: "WARFARIN_DOXYCYCLINE",
+    a: ["warfarin"],
+    b: ["doxycycline"],
+    level: "care",
+    what: "الدوكسيسيكلين ممكن يزوّد مفعول الوارفارين.",
+    advice: "بلّغ الطبيب، وتابع INR طول الكورس. جرعة الوارفارين ممكن تحتاج تقل، وده قرار الطبيب.",
+    sources: [
+      { label: "doxycycline", sec: "i", quote: "Because tetracyclines have been shown to depress plasma prothrombin activity, patients who are on anticoagulant therapy may require downward adjustment of their anticoagulant dosage." },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 79. ماريفان + سوتريم
+    // «خطر النزيف» is an inference from the longer clotting time, not this quote: هادي was told and approved it
+    rule: "WARFARIN_COTRIMOXAZOLE",
+    a: ["warfarin"],
+    b: ["sulfamethoxazole"],
+    level: "high",
+    what: "السوتريم ممكن يزوّد مفعول الوارفارين، وخطر النزيف يزيد.",
+    advice: "لازم الطبيب يعرف قبل أول جرعة، عشان يتابع INR وممكن يعدّل جرعة الوارفارين.",
+    sources: [
+      { label: "sulfamethoxazole+trimethoprim", sec: "i", quote: "It has been reported that sulfamethoxazole and trimethoprim may prolong the prothrombin time in patients who are receiving the anticoagulant warfarin (a CYP2C9 substrate)." },
+      { label: "sulfamethoxazole+trimethoprim", sec: "i", quote: "the coagulation time should be reassessed." },
+      { label: "warfarin", sec: "i", quote: "Closely monitor INR if a concomitant drug is a CYP2C9, 1A2, and/or 3A4 inhibitor or inducer." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 80. ماريفان + إريثروسين
+    // «خطر النزيف» is an inference from the longer clotting time, not this quote: هادي was told and approved it
+    rule: "WARFARIN_ERYTHROMYCIN",
+    a: ["warfarin"],
+    b: ["erythromycin"],
+    level: "high",
+    what: "الإريثروميسين ممكن يزوّد مفعول الوارفارين وخطر النزيف، وأكتر في كبار السن.",
+    advice: "بلّغ الطبيب قبل أول جرعة، عشان يتابع INR طول الكورس.",
+    sources: [
+      { label: "erythromycin", sec: "i", quote: "There have been reports of increased anticoagulant effects when erythromycin and oral anticoagulants were used concomitantly." },
+      { label: "erythromycin", sec: "i", quote: "Increased anticoagulation effects due to interactions of erythromycin with oral anticoagulants may be more pronounced in the elderly." },
+      { label: "warfarin", sec: "i", quote: "Closely monitor INR if a concomitant drug is a CYP2C9, 1A2, and/or 3A4 inhibitor or inducer." },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 81. ماريفان + سوبراكس
+    rule: "WARFARIN_CEFIXIME",
+    a: ["warfarin"],
+    b: ["cefixime"],
+    level: "care",
+    what: "فيه بلاغات إن السوبراكس مع الوارفارين بيطوّل زمن التجلط، وأحياناً مع نزيف.",
+    advice: "بلّغ الطبيب، وتابع INR طول الكورس. لو ظهر نزيف أو كدمات من غير سبب، روح للطبيب فوراً.",
+    sources: [
+      { label: "cefixime", sec: "i", quote: "Increased prothrombin time, with or without clinical bleeding, has been reported when cefixime is administered concomitantly with warfarin and anticoagulants." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
 ];
 
 /** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
@@ -1158,6 +1247,7 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   allopurinol: "7f9ad8db-ae68-4a0c-b858-1e727bc98130",
   alprazolam: "3fbad967-00f7-483e-8943-ddab8d8c7404",
   amiodarone: "51a88e8e-da02-4b97-9e7e-442fbffd908d",
+  "amoxicillin+clavulanate": "af4c2ea8-73bd-429b-8392-fa20fec6fb3f",
   apixaban: "7be1f4c1-bb2f-4ded-ae9a-515d2a22f93e",
   atorvastatin: "b0bbab86-6789-4ffb-8f84-ee91b69fdb34",
   azathioprine: "59f3219f-898f-4d05-a430-c2b3f5255af1",
@@ -1165,6 +1255,7 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   bisoprolol: "6517d564-ea55-4084-a8ab-34fea548c24e",
   carbamazepine: "46eef194-760d-43ea-86c5-341927277c91",
   carvedilol: "454054f1-0730-41b3-844a-c7b65f1b47c5",
+  cefixime: "a5128554-118a-4d8e-8425-c0000037c59d",
   celecoxib: "76f9bcb7-0e94-485f-816d-61d4e1ed24e0",
   chlorpheniramine: "c948e612-a491-4ad0-adb9-cf31ef76e4d8",
   ciprofloxacin: "acb03e72-ce94-58c5-e053-2a95a90a683a",
@@ -1172,6 +1263,8 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   clopidogrel: "edae8df1-caf9-ff72-1304-5ae8b355f8e7",
   colchicine: "4cdda5d9-e13b-4ed6-8787-8342314dfe89",
   diclofenac: "70156824-e5dd-42b1-9b4f-a49acb28d316",
+  doxycycline: "61822dc2-682b-4706-e063-6294a90ab103",
+  erythromycin: "e54d66fa-93bb-4339-a75e-194a2e4488aa",
   escitalopram: "4a1d5ca0-4098-4588-a45e-cddc81fcd840",
   fluconazole: "91adb548-9875-47e9-8054-578ed8c7572e",
   gabapentin: "f7c1fd34-d615-43a2-8989-898fe11f90df",
@@ -1194,6 +1287,7 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   sildenafil: "3bb9363e-b28d-4019-8aae-539233dca214",
   simvastatin: "871251c0-36a1-4a32-9eab-ff6c1e925ca9",
   spironolactone: "0347c155-4164-46bb-a554-2d5b96489b6f",
+  "sulfamethoxazole+trimethoprim": "7f82e5e0-b627-a3f3-e053-2991aa0abaa5",
   tadalafil: "ff61b237-be8e-461b-8114-78c52a8ad0ae",
   ticagrelor: "3225098b-3138-4aec-a866-de94c3006e8e",
   tramadol: "6b0b95b2-ae4c-42e8-9f2e-bcdaffda62e2",

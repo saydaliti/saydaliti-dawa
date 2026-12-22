@@ -70,13 +70,21 @@ function entryFor(rule: string, x: string, y: string, sameSide: boolean, byMouth
 
 const rank = (g: GuideRule) => (g.level ? LEVELS.indexOf(g.level) : LEVELS.length);
 
+/** The catalog writes one co-trimoxazole with « - » between the two (Coprimasept). Only this one: in other rows a
+ *  dash is part of a name («peginterferon alfa - 2b»). */
+const cleanIngredient = (x: string | null | undefined) => x?.replace(/(trimethoprim)\s+-\s+(sul(?:ph|f)amethoxazole)/i, "$1+$2");
+
+/** A paint or a «2% solution» is for the skin, but its form reads as a liquid by mouth (an erythromycin acne paint). */
+const SKIN_LIQUID = /\bpaint\b|\d\s?%\s*(?:topical\s+)?sol(?:ution|n)?\b/i;
+
 export function guideCheck(drugs: readonly CheckDrug[], opts: { drafts?: boolean } = {}): GuideResult {
-  const all: Item[] = drugs.map((drug, i) => {
+  const all: Item[] = drugs.map((raw, i) => {
+    const drug = { ...raw, ingredient: cleanIngredient(raw.ingredient) };
     const name = [drug.nameEn, drug.nameAr].filter(Boolean).join(" ");
     return { drug, profile: resolveDrugProfile({ id: String(i), name, active_ingredient: drug.ingredient }, i), route: productRoute(drug.pack?.form, drug.nameEn || drug.nameAr) };
   });
   // nitrate patches, sprays and ointments do reach the blood
-  const isLocal = (x: Item) => LOCAL_ROUTES.has(x.route) && !x.profile.drugClasses.includes("NITRATES");
+  const isLocal = (x: Item) => (LOCAL_ROUTES.has(x.route) || (x.route.startsWith("oral") && SKIN_LIQUID.test(x.drug.nameEn ?? ""))) && !x.profile.drugClasses.includes("NITRATES");
   const local = all.filter(isLocal).map((x) => x.drug.id);
   const items = all.filter((x) => !isLocal(x));
 
