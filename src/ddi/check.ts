@@ -83,8 +83,8 @@ export function guideCheck(drugs: readonly CheckDrug[], opts: { drafts?: boolean
     const name = [drug.nameEn, drug.nameAr].filter(Boolean).join(" ");
     return { drug, profile: resolveDrugProfile({ id: String(i), name, active_ingredient: drug.ingredient }, i), route: productRoute(drug.pack?.form, drug.nameEn || drug.nameAr) };
   });
-  // nitrate patches, sprays and ointments do reach the blood
-  const isLocal = (x: Item) => (LOCAL_ROUTES.has(x.route) || (x.route.startsWith("oral") && SKIN_LIQUID.test(x.drug.nameEn ?? ""))) && !x.profile.drugClasses.includes("NITRATES");
+  // nitrate patches, sprays and ointments do reach the blood; so do fentanyl patches and its nasal spray
+  const isLocal = (x: Item) => (LOCAL_ROUTES.has(x.route) || (x.route.startsWith("oral") && SKIN_LIQUID.test(x.drug.nameEn ?? ""))) && !x.profile.drugClasses.includes("NITRATES") && !productIngredients(x.drug.ingredient).some((names) => names.includes("fentanyl"));
   const local = all.filter(isLocal).map((x) => x.drug.id);
   const items = all.filter((x) => !isLocal(x));
 

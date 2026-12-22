@@ -886,7 +886,7 @@ export interface GuideOnlyRule extends GuideRule {
  * «موافق، نزّلهم» for the last five; the numbers are those of his review file).
  * The linezolid rules (82-90) went on the site at his request BEFORE he read the wording: `reviewedBy` says so. Put his
  * name there once he has. Where the labels differ in strength, the stricter one sets the level (the US Zyvox label of
- * June 2026 only asks to monitor).
+ * June 2026 only asks to monitor). 84 and 88ب-94 followed on his «تمام» to their list and levels.
  */
 export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
   {
@@ -1426,6 +1426,158 @@ export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
     reviewedBy: "نُشرت بطلب د. هادي قبل مراجعة النص",
     reviewedAt: "2026-12-22",
   },
+  {
+    // 84. زيفوكس + دابوكستين
+    rule: "LINEZOLID_DAPOXETINE",
+    a: ["linezolid"],
+    b: ["dapoxetine"],
+    level: "no",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع الدوا ده السيروتونين ممكن يزيد زيادة خطيرة: سخونية، رعشة، عرق، لخبطة، تيبّس في العضلات.",
+    advice: "ما يتاخدوش مع بعض. استنى 14 يوم بعد آخر جرعة زيفوكس قبل دابوكستين. ولو أخدت دابوكستين في آخر 7 أيام، قول للطبيب قبل ما تبدأ زيفوكس. لو العلامات دي ظهرت، روح الطوارئ.",
+    sources: [
+      { about: "dapoxetine", title: "Priligy، النشرة البريطانية 4.3", url: `${EMC}1269`, quote: "[e.g., L-tryptophan, triptans, tramadol, linezolid, lithium, St. John's Wort (Hypericum perforatum)]" },
+      { about: "dapoxetine", title: "Priligy، النشرة البريطانية 4.3", url: `${EMC}1269`, quote: "or within 14 days of discontinuing treatment with these medicinal/herbal products." },
+      { about: "dapoxetine", title: "Priligy، النشرة البريطانية 4.3", url: `${EMC}1269`, quote: "Similarly, these medicinal/herbal products should not be administered within 7 days after Priligy has been discontinued" },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 88ب. زيفوكس + بوسبار
+    rule: "LINEZOLID_BUSPIRONE",
+    a: ["linezolid"],
+    b: ["buspirone"],
+    level: "no",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع الدوا ده السيروتونين ممكن يزيد زيادة خطيرة: سخونية، رعشة، عرق، لخبطة، تيبّس في العضلات.",
+    advice: "ما يتاخدوش مع بعض، وبلّغ الطبيب بالاتنين. لو زيفوكس ضروري بسرعة ومفيش بديل، الطبيب هو اللي يقرر يوقف الدوا ده، ويتابعك أسبوعين أو لحد 24 ساعة بعد آخر جرعة زيفوكس، أيهما أقرب. ما توقفش الدوا ده من نفسك. لو العلامات دي ظهرت، روح الطوارئ.",
+    sources: [
+      { label: "buspirone", sec: "c", quote: "Starting buspirone in a patient who is being treated with reversible MAOIs such as linezolid or intravenous methylene blue is also contraindicated because of an increased risk of serotonin syndrome." },
+      { label: "buspirone", sec: "d", quote: "The patient should be monitored for symptoms of serotonin syndrome for 2 weeks or until 24 hours after the last dose of linezolid or intravenous methylene blue, whichever comes first." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 90ب. زيفوكس + أدوية باركنسون selegiline، rasagiline، safinamide
+    rule: "LINEZOLID_MAOB",
+    a: ["linezolid"],
+    b: ["selegiline", "rasagiline", "safinamide"],
+    level: "no",
+    what: "الاتنين بيوقفوا نفس الإنزيم (MAO)، ومع بعض الضغط أو السيروتونين ممكن يزيدوا لدرجة خطيرة.",
+    advice: "ما يتاخدوش مع بعض. لازم يعدّي أسبوعين بعد وقف الدوا ده قبل زيفوكس، والوقف قرار الطبيب. ما توقفش دوا باركنسون من نفسك.",
+    sources: [
+      { label: "linezolid", sec: "c", quote: "Linezolid should not be used in patients taking any medicinal product which inhibits monoamine oxidases A or B (e.g., phenelzine, isocarboxazid) or within two weeks of taking any such medicinal product." },
+      { label: "safinamide", sec: "c", quote: "Concomitant use of other drugs in the monoamine oxidase inhibitor (MAOI) class or other drugs that are potent inhibitors of monoamine oxidase, including linezolid." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 91. زيفوكس + ترامادول، بيثيدين، مورفين، كودايين
+    rule: "LINEZOLID_OPIOIDS_NO",
+    a: ["linezolid"],
+    b: ["tramadol", "pethidine", "meperidine", "morphine", "codeine"],
+    level: "no",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع المسكن ده ممكن يحصل زيادة خطيرة في السيروتونين، أو بطء شديد في التنفس وغيبوبة.",
+    advice: "ما يتاخدوش مع بعض، ولا خلال 14 يوم بعد آخر جرعة زيفوكس. اسأل الطبيب عن مسكن تاني. لو بتاخد المسكن ده بانتظام، ما توقفوش فجأة من نفسك. لو نفس المريض بطيء أو مش بيصحى، اطلب الإسعاف.",
+    sources: [
+      { label: "tramadol", sec: "c", quote: "Concurrent use of monoamine oxidase inhibitors (MAOIs) or use within the last 14 days" },
+      { label: "tramadol", sec: "i", quote: "Do not use tramadol hydrochloride tablet in patients taking MAOIs or within 14 days of stopping such treatment. Examples: phenelzine, tranylcypromine, linezolid" },
+      { label: "meperidine", sec: "i", quote: "Do not use Meperidine Hydrochloride Tablets or Oral Solution in patients taking MAOIs or within 14 days of stopping such treatment." },
+      { label: "morphine", sec: "i", quote: "Do not use morphine sulfate extended-release tablets in patients taking MAOIs or within 14 days of stopping such treatment. Examples: phenelzine, tranylcypromine, linezolid" },
+      { label: "codeine", sec: "i", quote: "Do not use codeine sulfate tablets in patients taking MAOIs or within 14 days of stopping such treatment." },
+      { label: "tramadol", sec: "i", quote: "MAOI interactions with opioids may manifest as serotonin syndrome" },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 92. زيفوكس + فنتانيل، نالبوفين، أوكسي كودون
+    rule: "LINEZOLID_OPIOIDS_HIGH",
+    a: ["linezolid"],
+    b: ["fentanyl", "nalbuphine", "oxycodone"],
+    level: "high",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع المسكن ده ممكن يحصل زيادة خطيرة في السيروتونين، أو بطء في التنفس.",
+    advice: "ما تجمعش بينهم غير لو الطبيب عارف بالاتنين وبيتابع. نفس الكلام لمدة 14 يوم بعد آخر جرعة زيفوكس. لو نفس المريض بطيء أو مش بيصحى، اطلب الإسعاف.",
+    sources: [
+      { label: "fentanyl", sec: "i", quote: "The use of Fentanyl Citrate Injection is not recommended for patients taking MAOIs or within 14 days of stopping such treatment. Examples: Phenelzine, tranylcypromine, linezolid" },
+      { label: "nalbuphine", sec: "i", quote: "The use of Nalbuphine Hydrochloride Injection is not recommended for patients taking MAOIs or within 14 days of stopping such treatment." },
+      { label: "oxycodone", sec: "i", quote: "The use of Oxycodone Hydrochloride Oral Solution is not recommended for patients taking MAOIs or within 14 days of stopping such treatment." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 93أ. زيفوكس + إيميجران، زوميج
+    // the labels forbid MAO-A inhibitors as a group; هادي agreed to «ممنوع» («تمام»)
+    rule: "LINEZOLID_SUMATRIPTAN",
+    a: ["linezolid"],
+    b: ["sumatriptan", "zolmitriptan"],
+    level: "no",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مستوى دوا الصداع ده ممكن يعلى في الدم، والسيروتونين ممكن يزيد زيادة خطيرة.",
+    advice: "ما يتاخدوش مع بعض، ولا خلال أسبوعين بعد آخر جرعة زيفوكس. اسأل الطبيب عن علاج تاني للصداع. لو ظهرت سخونية أو رعشة أو عرق أو لخبطة، روح الطوارئ.",
+    sources: [
+      { label: "sumatriptan", sec: "c", quote: "Concurrent administration of a monoamine oxidase (MAO)-A inhibitor or recent (within 2 weeks) use of an MAO-A inhibitor" },
+      { label: "zolmitriptan", sec: "i", quote: "the use of zolmitriptan in patients receiving MAO-A inhibitors is contraindicated" },
+      { label: "zolmitriptan", sec: "c", quote: "Concurrent administration of a monoamine oxidase (MAO)-A inhibitor or recent use of a MAO-A inhibitor (that is within 2 weeks)" },
+      { label: "sumatriptan", sec: "i", quote: "MAO-A inhibitors increase systemic exposure by 7-fold." },
+      { label: "linezolid", sec: "i", quote: "Linezolid is a reversible, nonselective inhibitor of monoamine oxidase" },
+      { label: "linezolid", sec: "i", quote: "Linezolid has the potential for interaction with adrenergic and serotonergic agents" },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 93ب. زيفوكس + ريلباكس وباقي التريبتان
+    // no label here for rizatriptan and almotriptan: they rest on the group
+    rule: "LINEZOLID_OTHER_TRIPTANS",
+    a: ["linezolid"],
+    b: ["rizatriptan", "naratriptan", "eletriptan", "almotriptan", "frovatriptan"],
+    level: "high",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع دوا الصداع ده السيروتونين ممكن يزيد زيادة خطيرة.",
+    advice: "ما تجمعش بينهم غير لو الطبيب عارف بالاتنين. لو ظهرت سخونية أو رعشة أو عرق أو لخبطة، روح الطوارئ.",
+    sources: [
+      { label: "eletriptan", sec: "i", quote: "Cases of serotonin syndrome have been reported during co-administration of triptans and SSRIs, SNRIs, TCAs and MAO inhibitors" },
+      { label: "naratriptan", sec: "i", quote: "Cases of serotonin syndrome have been reported during co-administration of triptans and SSRIs, SNRIs, TCAs, and MAO inhibitors" },
+      { label: "frovatriptan", sec: "i", quote: "Cases of serotonin syndrome have been reported during combined use of triptans and SSRIs, SNRIs, TCAs, and MAO inhibitors" },
+      { label: "linezolid", sec: "i", quote: "Linezolid has the potential for interaction with adrenergic and serotonergic agents" },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 94. زيفوكس + سيكلوبنزابرين
+    // the label forbids MAO inhibitors as a group; linezolid's own label says it is one
+    rule: "LINEZOLID_CYCLOBENZAPRINE",
+    a: ["linezolid"],
+    b: ["cyclobenzaprine"],
+    level: "no",
+    what: "زيفوكس مضاد حيوي، وكمان بيوقف إنزيم MAO. مع باسط العضلات ده ممكن يحصل سخونية شديدة وتشنجات، وفيه وفيات متسجلة.",
+    advice: "ما يتاخدوش مع بعض، ولا خلال 14 يوم بعد آخر جرعة زيفوكس. اسأل الطبيب عن بديل لباسط العضلات.",
+    sources: [
+      { label: "cyclobenzaprine", sec: "c", quote: "Concomitant use of monoamine oxidase (MAO) inhibitors or within 14 days after their discontinuation." },
+      { label: "cyclobenzaprine", sec: "c", quote: "Hyperpyretic crisis seizures and deaths have occurred in patients receiving cyclobenzaprine (or structurally similar tricyclic antidepressants) concomitantly with MAO inhibitor drugs." },
+      { label: "linezolid", sec: "i", quote: "Linezolid is a reversible, nonselective inhibitor of monoamine oxidase" },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "نُشرت بموافقة د. هادي على الدرجات",
+    reviewedAt: "2026-12-22",
+  },
 ];
 
 /** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
@@ -1444,6 +1596,7 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   azithromycin: "943b9246-7733-44b1-875c-91d2ade78ac4",
   bisoprolol: "6517d564-ea55-4084-a8ab-34fea548c24e",
   bupropion: "161637d2-bc9d-4a2b-ad1f-6cc39ffd69ce",
+  buspirone: "e80d83a6-7c2a-478e-bdf1-c481824fc301",
   carbamazepine: "46eef194-760d-43ea-86c5-341927277c91",
   carvedilol: "454054f1-0730-41b3-844a-c7b65f1b47c5",
   cefixime: "a5128554-118a-4d8e-8425-c0000037c59d",
@@ -1454,16 +1607,21 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   clarithromycin: "ba216276-b0bd-420a-9e0d-090bdfcc2460",
   clomipramine: "eff91018-5a5e-4426-96ae-71ecd82273b7",
   clopidogrel: "edae8df1-caf9-ff72-1304-5ae8b355f8e7",
+  codeine: "5819bdf7-300e-45b8-8f3a-447b53656293",
   colchicine: "4cdda5d9-e13b-4ed6-8787-8342314dfe89",
+  cyclobenzaprine: "2998c9e6-2f60-ef35-e063-6394a90a7bc7",
   desvenlafaxine: "5e78c812-7fe6-4a4e-8465-0415df2e9851",
   diclofenac: "70156824-e5dd-42b1-9b4f-a49acb28d316",
   doxycycline: "61822dc2-682b-4706-e063-6294a90ab103",
   duloxetine: "ac903bda-76af-4aba-9c8a-ebf7066e05ee",
+  eletriptan: "49686c51-bbd9-45f0-92b1-8ffa81612e35",
   erythromycin: "e54d66fa-93bb-4339-a75e-194a2e4488aa",
   escitalopram: "4a1d5ca0-4098-4588-a45e-cddc81fcd840",
+  fentanyl: "58dcd3f7-e3d8-4929-a186-8f680a51ff11",
   fluconazole: "91adb548-9875-47e9-8054-578ed8c7572e",
   fluoxetine: "b8666383-462d-4a21-8f49-1d572da386d1",
   fluvoxamine: "47daea9e-545d-4a67-b2b2-d12c3c98734b",
+  frovatriptan: "92c91060-c06e-4a8a-b586-a3fb25c33433",
   gabapentin: "f7c1fd34-d615-43a2-8989-898fe11f90df",
   ibuprofen: "446e50f4-c662-4ce3-b976-033f68692689",
   imipramine: "bcd3b62a-88d4-49eb-b0aa-71e28cf40919",
@@ -1472,12 +1630,17 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   levothyroxine: "028c0d6e-fb4c-4121-a8fb-340a2ef96371",
   linezolid: "3e0d868d-f419-47e8-a3bc-41ececac468b",
   lisinopril: "4aa518e1-d989-1fde-e054-00144ff88e88",
+  meperidine: "15bc51a8-1e24-4d33-9a2f-05a41c29acf0",
   meropenem: "b0075b72-c3cc-f844-e053-2a95a90a417f",
   methotrexate: "6f14ced9-c16b-905a-e053-2a91aa0a031e",
   metronidazole: "c239f6e3-6fde-47a9-801e-9d5be2b83de3",
   milnacipran: "e39b4890-99e4-4e48-9f45-978d5ac9f402",
   mirtazapine: "d1b59d87-8442-4c15-8bb9-e39b198d8677",
+  morphine: "f915420d-981d-455b-b4cf-67c8e201a136",
   moxifloxacin: "815d71cf-02de-4190-9bd1-3fdc67ef0f06",
+  nalbuphine: "a99fe500-f52b-483c-807c-178f1a78a02b",
+  naratriptan: "63ea356f-0895-4540-b242-8e611eacd938",
+  oxycodone: "0a6b0659-6816-4f44-81bd-9bac4da5380d",
   pantoprazole: "510b7e0d-795b-4eea-a116-d17040a3d361",
   paroxetine: "84417b25-3ee5-4ea8-97bc-8e3dbf5c1aa1",
   "potassium-chloride": "a9d68a40-75e3-4c5c-b5d7-1d6160527fa7",
@@ -1485,11 +1648,13 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   propranolol: "9852f558-2b40-4640-813e-9b69ca0dcec1",
   ramipril: "3806abdc-6aec-4252-bd79-e2c115b849aa",
   rivaroxaban: "d0e105f6-28f3-45ee-83bd-7d458835242b",
+  safinamide: "c4d65f28-983f-42b4-bb23-023ae0fe81b2",
   sertraline: "c9e89324-0834-4434-8168-b4f2fa1e0a08",
   sildenafil: "3bb9363e-b28d-4019-8aae-539233dca214",
   simvastatin: "871251c0-36a1-4a32-9eab-ff6c1e925ca9",
   spironolactone: "0347c155-4164-46bb-a554-2d5b96489b6f",
   "sulfamethoxazole+trimethoprim": "7f82e5e0-b627-a3f3-e053-2991aa0abaa5",
+  sumatriptan: "1bf70380-8272-4c0d-8841-d39ef2772351",
   tadalafil: "ff61b237-be8e-461b-8114-78c52a8ad0ae",
   ticagrelor: "3225098b-3138-4aec-a866-de94c3006e8e",
   tramadol: "6b0b95b2-ae4c-42e8-9f2e-bcdaffda62e2",
@@ -1502,6 +1667,7 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   vilazodone: "061efdcc-40ea-4647-8cc8-01cd1ccca68b",
   vortioxetine: "bd0107e5-1cb9-4b40-a6af-fa65fcbe6b4e",
   warfarin: "ba65ae56-ca3b-4895-9938-1dde2c3d34bf",
+  zolmitriptan: "e6628b7a-0b63-4e6f-a5e7-2fa195265235",
 };
 
 /** The sources to show for these medicines: those about one of them; when none is, all of the rule's. */
