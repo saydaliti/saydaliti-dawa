@@ -268,7 +268,7 @@ const names = (list: Drug[], between = "، ") => h("bdi", { dir: "ltr" }, list.m
 function sourceLine(s: Source): HTMLElement {
   const name = isLabelSource(s) ? `نشرة FDA: ${s.label}` : s.title;
   const href = isLabelSource(s) ? `${DAILYMED}${LABEL_SETS[s.label]}` : s.url;
-  return h("li", {}, h("a", { class: "fda-src", href, target: "_blank", rel: "noopener noreferrer" }, h("bdi", {}, name)), h("p", { class: "fda-quote", dir: "ltr", lang: "en" }, s.quote));
+  return h("li", {}, h("a", { class: "fda-src", href, target: "_blank", rel: "noopener noreferrer" }, h("bdi", {}, name)), h("p", { class: "fda-quote", dir: "ltr", lang: (!isLabelSource(s) && s.lang) || "en" }, s.quote));
 }
 
 /** One rule in Arabic: the level in words (never by color alone), what can happen, what to do, the source. */
