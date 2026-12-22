@@ -1,7 +1,7 @@
 // دليل الدواء — «فحص التداخلات» بالعربي: what the guide says about a pair that the interaction rules of صيدليتي find.
 //
 // Which pairs match is decided by ONE engine for the two programs: drug-interactions-core.ts + drug-interactions-db.ts
-// here are byte copies of src/lib/ (scripts/sync_web_brand.cjs). This file only gives each rule of that engine its
+// here are byte copies of src/lib/ (scripts/sync_web_brand.cjs). GUIDE_RULES only gives each rule of that engine its
 // wording for the guide, which anyone can open, not only pharmacists:
 //   • the level, by one measure:  no   = an official source writes «contraindicated» for every patient
 //                                 high = the source writes «avoid», asks for a dose change, or names a serious harm
@@ -765,18 +765,163 @@ export const GUIDE_RULES: readonly GuideRule[] = [
   { rule: "DUP_CLASS_STATINS_OTHER", skip: "المجموعة فيها روزوفاستاتين بس، فاللي بيظهر هو «نفس المادة الفعالة».", reviewed: false },
 ];
 
+const BENZODIAZEPINES = ["alprazolam", "bromazepam", "chlordiazepoxide", "clonazepam", "potassium clorazepate", "diazepam", "lorazepam", "midazolam", "oxazepam", "tetrazepam"] as const;
+const POTASSIUM = ["potassium chloride", "potassium gluconate", "potassium citrate", "potassium"] as const;
+const ACE_INHIBITORS = ["captopril", "enalapril", "ramipril", "lisinopril", "perindopril", "benazepril", "fosinopril", "moexipril", "cilazapril", "trandolapril", "imidapril"] as const;
+const NSAIDS_NOT_ASPIRIN = ["ibuprofen", "dexibuprofen", "diclofenac", "diclofenac epolamine", "aceclofenac", "ketoprofen", "dexketoprofen", "naproxen", "fenoprofen", "flurbiprofen", "loxoprofen", "tiaprofenic acid", "ketorolac", "indomethacin", "etodolac", "nabumetone", "piroxicam", "tenoxicam", "meloxicam", "lornoxicam", "mefenamic acid", "diflunisal", "celecoxib", "etoricoxib", "rofecoxib"] as const;
+
+/** A rule of the guide alone: which medicines it is about is written here, by ingredient. */
+export interface GuideOnlyRule extends GuideRule {
+  a: readonly string[];
+  b: readonly string[];
+  /** only a product whose one ingredient is in `a` */
+  aAlone?: boolean;
+  /** not said for a pair that this other rule already covers */
+  notWith?: string;
+}
+
+/**
+ * Pairs the engine of صيدليتي has no rule for. They are here and not in the engine on purpose: a new engine rule would
+ * also lock sales in the program, and هادي approved them for the guide (22-12-2026, «راجعت، نزّل السبعة»; the numbers
+ * are those of his review file). The others of that file wait for him and are not in the code.
+ */
+export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
+  {
+    // 64. ماريفان + سيبرالكس أو بروزاك أو لوسترال
+    rule: "WARFARIN_SSRI",
+    a: ["warfarin"],
+    b: ["escitalopram", "fluoxetine", "sertraline"],
+    level: "care",
+    what: "خطر النزيف بيزيد شوية.",
+    advice: "لو الطبيب كاتبهم مع بعض، تابع INR وخلي بالك من علامات النزيف. وما توقفش دوا الاكتئاب فجأة.",
+    sources: [
+      { label: "escitalopram", sec: "i", quote: "Concomitant use of escitalopram oxalate and an antiplatelet or anticoagulant may potentiate the risk of bleeding." },
+      { label: "escitalopram", sec: "i", quote: "For patients taking warfarin, carefully monitor the international normalized ratio" },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 65. زاناكس أو فاليوم أو أي بنزوديازيبين + ترامادول أو كودايين
+    rule: "BENZO_OPIOID",
+    a: BENZODIAZEPINES,
+    b: ["tramadol", "codeine"],
+    level: "high",
+    what: "نعاس شديد، والتنفس ممكن يبطأ لدرجة تهدد الحياة.",
+    advice: "ما تجمعش بينهم غير بأمر الطبيب. وما توقفش البنزوديازيبين فجأة من نفسك. لو حد نام ومش بيصحى أو نفسه بطيء، اطلب الإسعاف.",
+    sources: [
+      { label: "alprazolam", sec: "b", quote: "Concomitant use of benzodiazepines and opioids may result in profound sedation, respiratory depression, coma, and death." },
+      { label: "tramadol", sec: "b", quote: "Concomitant use of opioids with benzodiazepines or other central nervous system (CNS) depressants, including alcohol, may result in profound sedation, respiratory depression, coma, and death." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 67. لانوكسين + فيراباميل
+    rule: "DIGOXIN_VERAPAMIL",
+    a: ["digoxin"],
+    b: ["verapamil"],
+    level: "high",
+    what: "نسبة الديجوكسين بتعلى 50 لـ75% في أول أسبوع، وممكن توصل لدرجة سامة.",
+    advice: "لازم الطبيب يظبط جرعة الديجوكسين ويقيس نسبته. علامات الزيادة: غثيان، زغللة، ضربات قلب مش منتظمة.",
+    sources: [
+      { label: "verapamil", sec: "i", quote: "chronic verapamil treatment can increase serum digoxin levels by 50% to 75% during the first week of therapy, and this can result in digitalis toxicity." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 68. لانوكسين + كوردارون
+    rule: "DIGOXIN_AMIODARONE",
+    a: ["digoxin"],
+    b: ["amiodarone"],
+    level: "high",
+    what: "نسبة الديجوكسين بتعلى، وضربات القلب ممكن تبطأ زيادة.",
+    advice: "النشرة بتقول الديجوكسين يقل للنص أو يتوقف. ده قرار الطبيب، فبلّغه قبل أول جرعة.",
+    sources: [
+      { label: "amiodarone", sec: "i", quote: "Digoxin Increaseddigoxinconcentration.Reducedigoxinby half or discontinue." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 70. بوتاسيوم (سلو كي) + ألداكتون
+    rule: "POTASSIUM_SPIRONOLACTONE",
+    a: POTASSIUM,
+    b: ["spironolactone"],
+    // a supplement, not the potassium of a rehydration salt or a multivitamin
+    aAlone: true,
+    level: "high",
+    what: "البوتاسيوم ممكن يعلى علوّ شديد ويأثر على ضربات القلب.",
+    advice: "ما يتاخدوش مع بعض غير لو الطبيب كاتبهم وبيتابع تحليل البوتاسيوم.",
+    sources: [
+      { label: "spironolactone", sec: "i", quote: "Concomitant administration of spironolactone with potassium supplementation or drugs that can increase potassium may lead to severe hyperkalemia." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 71. علاج ضغط ACE (تريتاس، كابوتن) + مسكن
+    rule: "ACEI_NSAID",
+    a: ACE_INHIBITORS,
+    b: NSAIDS_NOT_ASPIRIN,
+    // with a diuretic too, the kidney rule already says it, and says more
+    notWith: "TRIPLE_WHAMMY",
+    level: "care",
+    what: "المسكن ممكن يضعّف علاج الضغط، ويأثر على الكلى مع كبار السن أو ضعف الكلى أو مدر البول.",
+    advice: "خد المسكن أقل مدة ممكنة وتابع الضغط. لو هيطوّل، اسأل الطبيب عن تحليل وظايف الكلى.",
+    sources: [
+      { label: "lisinopril", sec: "i", quote: "The antihypertensive effect of ACE inhibitors, including lisinopril, may be attenuated by NSAIDs." },
+      { label: "lisinopril", sec: "i", quote: "Monitor renal function periodically in patients receiving lisinopril and NSAID therapy." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 73. تجريتول + زاريلتو أو إليكويس أو براداكسا
+    rule: "CARBAMAZEPINE_DOAC",
+    a: ["carbamazepine"],
+    b: ["rivaroxaban", "apixaban", "dabigatran"],
+    level: "high",
+    what: "نسبة دوا السيولة بتقل، وممكن ما يحميش من الجلطة.",
+    advice: "النشرة بتقول تجنبهم مع بعض. ارجع للطبيب يختار بديل، وما توقفش واحد منهم من نفسك.",
+    sources: [
+      { label: "carbamazepine", sec: "i", quote: "In general, coadministration of carbamazepine with rivaroxaban, apixaban, dabigatran, and edoxaban should be avoided." },
+      { label: "rivaroxaban", sec: "i", quote: "Avoid concomitant use of XARELTO with drugs that are combined P-gp and strong CYP3A inducers (e.g., carbamazepine, phenytoin, rifampin, St." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+];
+
 /** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
  *  before the label files are here. */
 export const LABEL_SETS: Readonly<Record<string, string>> = {
   acetaminophen: "ba5a0286-3e0f-4bef-96e5-29d92f51f432",
   aliskiren: "3dd61fa5-1620-4ebf-bbdb-ede29b92fce2",
   allopurinol: "7f9ad8db-ae68-4a0c-b858-1e727bc98130",
+  alprazolam: "3fbad967-00f7-483e-8943-ddab8d8c7404",
   amiodarone: "51a88e8e-da02-4b97-9e7e-442fbffd908d",
   apixaban: "7be1f4c1-bb2f-4ded-ae9a-515d2a22f93e",
   atorvastatin: "b0bbab86-6789-4ffb-8f84-ee91b69fdb34",
   azathioprine: "59f3219f-898f-4d05-a430-c2b3f5255af1",
   azithromycin: "943b9246-7733-44b1-875c-91d2ade78ac4",
   bisoprolol: "6517d564-ea55-4084-a8ab-34fea548c24e",
+  carbamazepine: "46eef194-760d-43ea-86c5-341927277c91",
   carvedilol: "454054f1-0730-41b3-844a-c7b65f1b47c5",
   celecoxib: "76f9bcb7-0e94-485f-816d-61d4e1ed24e0",
   chlorpheniramine: "c948e612-a491-4ad0-adb9-cf31ef76e4d8",
