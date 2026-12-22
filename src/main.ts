@@ -435,8 +435,7 @@ function renderDetail(): void {
   if (box) fact("العلبة", box);
   const unit = d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "";
   if (unit) fact("سعر الوحدة", unit);
-  // a dated step already says it in «حركة السعر»
-  if (d.priceDate && !m.moves?.steps.length) fact("تاريخ السعر", dateEl(d.priceDate));
+  if (d.priceDate) fact("تاريخ السعر", dateEl(d.priceDate));
   const terms = m.alternatives.terms;
   if (terms.length) fact("الاستخدام", h("span", { class: "terms" }, ...terms.map((t) => h("span", { class: "term", dir: t.arabic ? "rtl" : "ltr" }, t.label))), true);
 
@@ -468,14 +467,14 @@ function stepWhen(s: PriceStep): Child[] {
   return s.from ? ["بين ", dateEl(s.from), " و", dateEl(s.day)] : ["اتسجل ", dateEl(s.day)];
 }
 
-/** the card's block: each change on record with its difference and its time; an old price alone says what is known */
+/** the card's closed list (Hady, Dec 22: not everyone cares for it): one line, opened by a tap, closed again on the next
+ *  drug. Inside: each change on record with its difference and its time; an old price alone says what is known. */
 function priceMoves(m: PriceMoves | null): HTMLElement | null {
   if (!m) return null;
-  const all = h("a", { href: "#pc" }, "آخر تغييرات الأسعار");
   const body = m.steps.length
     ? h("ul", {}, ...m.steps.map((s) => h("li", {}, h("span", {}, "كان ", h("b", {}, priceText(s.old)), " وبقى ", h("b", {}, priceText(s.now)), h("span", { class: `chg ${s.now > s.old ? "up" : "down"}` }, ` (${diffText(s.old, s.now)})`)), h("small", {}, ...stepWhen(s)))))
     : h("p", {}, ...(m.before ? ["السعر اتغيّر قبل ", dateEl(m.before)] : ["تاريخ تغيير السعر مش مؤكد"]));
-  return h("section", { class: "moves", "aria-label": "حركة السعر" }, h("div", { class: "moves-h" }, h("h3", {}, "حركة السعر"), all), body);
+  return h("details", { class: "moves" }, h("summary", {}, "حركة السعر"), body, h("a", { href: "#pc" }, "آخر تغييرات الأسعار"));
 }
 
 function changeRow(c: PriceChange): HTMLElement {

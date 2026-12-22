@@ -626,28 +626,35 @@ body.in-rx .filters {
 }
 .moves {
   margin: 0 0 12px;
-  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
 }
-.moves-h {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  font-size: 0.82rem;
+.moves summary {
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
 }
-.moves h3 {
-  margin: 0;
-  font-size: 0.95rem;
+.moves summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+.moves > :not(summary) {
+  margin-inline: 12px;
+}
+.moves > a {
+  display: inline-block;
+  margin-block: 4px 10px;
+  font-size: 0.85rem;
 }
 .moves p {
-  margin: 4px 0 0;
+  margin-block: 0;
   color: var(--muted);
 }
 .moves ul {
   list-style: none;
-  margin: 4px 0 0;
+  margin-block: 0;
   padding: 0;
 }
 .moves li {
