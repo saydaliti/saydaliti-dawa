@@ -767,7 +767,9 @@ export const GUIDE_RULES: readonly GuideRule[] = [
 
 const BENZODIAZEPINES = ["alprazolam", "bromazepam", "chlordiazepoxide", "clonazepam", "potassium clorazepate", "diazepam", "lorazepam", "midazolam", "oxazepam", "tetrazepam"] as const;
 const POTASSIUM = ["potassium chloride", "potassium gluconate", "potassium citrate", "potassium"] as const;
-const ACE_INHIBITORS = ["captopril", "enalapril", "ramipril", "lisinopril", "perindopril", "benazepril", "fosinopril", "moexipril", "cilazapril", "trandolapril", "imidapril"] as const;
+// («benazapril hydrochlorothiazide»: how the drug list writes one product)
+const ACE_INHIBITORS = ["captopril", "enalapril", "ramipril", "lisinopril", "perindopril", "benazepril", "benazapril hydrochlorothiazide", "fosinopril", "moexipril", "cilazapril", "trandolapril", "imidapril"] as const;
+const ARBS = ["valsartan", "losartan", "candesartan", "telmisartan", "irbesartan", "olmesartan", "eprosartan", "azilsartan"] as const;
 const NSAIDS_NOT_ASPIRIN = ["ibuprofen", "dexibuprofen", "diclofenac", "diclofenac epolamine", "aceclofenac", "ketoprofen", "dexketoprofen", "naproxen", "fenoprofen", "flurbiprofen", "loxoprofen", "tiaprofenic acid", "ketorolac", "indomethacin", "etodolac", "nabumetone", "piroxicam", "tenoxicam", "meloxicam", "lornoxicam", "mefenamic acid", "diflunisal", "celecoxib", "etoricoxib", "rofecoxib"] as const;
 
 /** A rule of the guide alone: which medicines it is about is written here, by ingredient. */
@@ -782,8 +784,8 @@ export interface GuideOnlyRule extends GuideRule {
 
 /**
  * Pairs the engine of صيدليتي has no rule for. They are here and not in the engine on purpose: a new engine rule would
- * also lock sales in the program, and هادي approved them for the guide (22-12-2026, «راجعت، نزّل السبعة»; the numbers
- * are those of his review file). The others of that file wait for him and are not in the code.
+ * also lock sales in the program, and هادي approved them for the guide (22-12-2026, «راجعت، نزّل السبعة», then
+ * «موافق، نزّلهم» for the last five; the numbers are those of his review file).
  */
 export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
   {
@@ -906,6 +908,95 @@ export const GUIDE_ONLY: readonly GuideOnlyRule[] = [
     reviewedBy: "د. هادي (صيدلي)",
     reviewedAt: "2026-12-22",
   },
+  {
+    // 62. ماريفان + كوردارون
+    // «بيفضل فترة بعد ما يتوقف» is general knowledge, not this quote: هادي kept it
+    rule: "WARFARIN_AMIODARONE",
+    a: ["warfarin"],
+    b: ["amiodarone"],
+    level: "high",
+    what: "الكوردارون بيزوّد مفعول الوارفارين جداً، وممكن يحصل نزيف خطير. وتأثيره بيفضل فترة بعد ما يتوقف.",
+    advice: "لازم الطبيب يعرف قبل أول جرعة. النشرة بتقلل الوارفارين التلت للنص، مع متابعة INR.",
+    sources: [
+      { label: "amiodarone", sec: "i", quote: "Potentiatesanticoagulant response and can resultinserious or fatalbleeding.Coadministrationincreasesprothrombintimeby 100% after 3 to 4 days.Reducewarfarin dose byone-thirdtoone-halfandmonitorprothrombin times." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 63. ماريفان + كلاسيد
+    // the label says «caution» and monitoring; هادي set the level to high, as with metronidazole
+    rule: "WARFARIN_CLARITHROMYCIN",
+    a: ["warfarin"],
+    b: ["clarithromycin"],
+    level: "high",
+    what: "الكلاسيد ممكن يزوّد مفعول الوارفارين وخطر النزيف.",
+    advice: "بلّغ الطبيب قبل أول جرعة عشان يتابع INR طول الكورس.",
+    sources: [
+      { label: "clarithromycin", sec: "i", quote: "concomitant administration of clarithromycin and oral anticoagulants may potentiate the effects of the oral anticoagulants." },
+      { label: "warfarin", sec: "i", quote: "Closely monitor INR if a concomitant drug is a CYP2C9, 1A2, and/or 3A4 inhibitor or inducer." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 66. أركوكسيا + زاريلتو أو إليكويس أو براداكسا
+    // the labels speak of the NSAIDs as a group, not of etoricoxib by name: هادي approved it so
+    rule: "ETORICOXIB_DOAC",
+    a: ["etoricoxib"],
+    b: ["rivaroxaban", "apixaban", "dabigatran"],
+    level: "high",
+    what: "خطر النزيف بيزيد.",
+    advice: "اسأل الطبيب أو الصيدلي قبل أي مسكن مع دوا السيولة. علامات النزيف: براز أسود، كدمات كتير، نزيف لثة.",
+    sources: [
+      { label: "apixaban", sec: "i", quote: "Coadministration of antiplatelet agents, fibrinolytics, heparin, aspirin, and chronic NSAID use increases the risk of bleeding." },
+      { label: "rivaroxaban", sec: "i", quote: "chronic NSAID use may increase the risk of bleeding" },
+    ],
+    basis: "part",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 69. بوتاسيوم (سلو كي) + علاج ضغط ACE أو ARB
+    // the label asks to monitor; high, as the approved ACE inhibitor / ARB + spironolactone rule
+    rule: "POTASSIUM_ACEI_ARB",
+    a: POTASSIUM,
+    b: [...ACE_INHIBITORS, ...ARBS],
+    aAlone: true,
+    level: "high",
+    what: "البوتاسيوم ممكن يعلى لدرجة تأثر على ضربات القلب.",
+    advice: "ما تاخدش بوتاسيوم من نفسك مع علاج الضغط ده. لو الطبيب كاتبه، لازم تحليل بوتاسيوم ووظايف كلى.",
+    sources: [
+      { label: "potassium-chloride", sec: "i", quote: "including angiotensin converting enzyme (ACE) inhibitors, angiotensin receptor blockers (ARBs), spironolactone, eplerenone, or aliskiren produce potassium retention" },
+      { label: "ramipril", sec: "i", quote: "Coadministration of ramipril with other drugs that raise serum potassium levels may result in hyperkalemia." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
+  {
+    // 72. تجريتول + ماريفان
+    // what happens when carbamazepine is stopped is an inference, not this quote: هادي kept it
+    rule: "CARBAMAZEPINE_WARFARIN",
+    a: ["carbamazepine"],
+    b: ["warfarin"],
+    level: "high",
+    what: "التجريتول ممكن يضعّف مفعول الوارفارين، فخطر الجلطة يزيد. ولو التجريتول اتوقف، المفعول ممكن يعلى تاني.",
+    advice: "لازم الطبيب يعرف قبل ما تبدأ أو توقف أي واحد منهم، عشان يتابع INR ويظبط الجرعة.",
+    sources: [
+      { label: "carbamazepine", sec: "i", quote: "anticoagulant effect can be reduced in the presence of carbamazepine." },
+    ],
+    basis: "full",
+    reviewed: true,
+    reviewedBy: "د. هادي (صيدلي)",
+    reviewedAt: "2026-12-22",
+  },
 ];
 
 /** The DailyMed page of each label quoted above (the label file's `set`; the test compares them), so the link works
@@ -943,8 +1034,10 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
   metronidazole: "c239f6e3-6fde-47a9-801e-9d5be2b83de3",
   moxifloxacin: "815d71cf-02de-4190-9bd1-3fdc67ef0f06",
   pantoprazole: "510b7e0d-795b-4eea-a116-d17040a3d361",
+  "potassium-chloride": "a9d68a40-75e3-4c5c-b5d7-1d6160527fa7",
   prednisolone: "9318c0a1-6871-45b2-86b1-953ac88a915f",
   propranolol: "9852f558-2b40-4640-813e-9b69ca0dcec1",
+  ramipril: "3806abdc-6aec-4252-bd79-e2c115b849aa",
   rivaroxaban: "d0e105f6-28f3-45ee-83bd-7d458835242b",
   sertraline: "c9e89324-0834-4434-8168-b4f2fa1e0a08",
   sildenafil: "3bb9363e-b28d-4019-8aae-539233dca214",
@@ -962,6 +1055,6 @@ export const LABEL_SETS: Readonly<Record<string, string>> = {
 /** The sources to show for these medicines: those about one of them; when none is, all of the rule's. */
 export function sourcesFor(g: GuideRule, ingredients: readonly string[]): readonly Source[] {
   const all = g.sources ?? [];
-  const own = all.filter((s) => ingredients.includes(isLabelSource(s) ? s.label : s.about));
+  const own = all.filter((s) => ingredients.includes(isLabelSource(s) ? s.label.replace(/-/g, " ") : s.about));
   return own.length ? own : all;
 }
