@@ -16,7 +16,7 @@ const B = "http://localhost:8080/";
     await p.evaluate(() => [...document.querySelectorAll(".pc-group")].at(-1).scrollIntoView()); await snap("list-period");
     const y = await p.evaluate(() => scrollY); await p.locator(".pc-group").last().locator(".res").nth(2).click(); await p.waitForSelector(".card.drug"); await snap("from-list");
     await p.goBack(); await p.waitForTimeout(400); log.push(`${w} back: y ${y} -> ${await p.evaluate(() => scrollY)} hash ${await p.evaluate(() => location.hash)}`);
-    for (const [n, id] of [["card-dated", "4811"], ["card-period", "7795"], ["card-before", "1"], ["card-unsure", "6253"], ["card-none", "16765"]]) { await p.goto(`${B}#d=${id}`); await p.waitForFunction((i) => location.hash === "#d=" + i && document.querySelector(".card.drug"), id); await p.waitForTimeout(300); log.push(`${w} ${n}: ${await p.evaluate(() => document.querySelector(".moves")?.textContent ?? "no block")}`); if (w < 500 || n === "card-dated") await snap(n); }
+    for (const [n, id] of [["card-dated", "4811"], ["card-period", "7795"], ["card-before", "1"], ["card-unsure", "6253"], ["card-none", "16765"]]) { await p.goto(`${B}#d=${id}`); await p.waitForFunction((i) => location.hash === "#d=" + i && document.querySelector(".card.drug"), id); await p.waitForTimeout(300); log.push(`${w} ${n}: ${await p.evaluate(() => (() => { const m = document.querySelector(".moves"); return m ? `open ${m.open} h ${m.offsetHeight} inside visible ${m.lastElementChild.checkVisibility?.()} | ${m.textContent}` : "no block"; })())}`); if (w < 500 || n === "card-dated") await snap(n); if (n === "card-dated") { await p.focus(".moves summary"); await p.keyboard.press("Enter"); log.push(`${w} by keyboard: open ${await p.evaluate(() => document.querySelector(".moves").open)}`); await snap("card-open"); } }
     await p.goto(`${B}#pc`); await p.waitForTimeout(400); await p.fill("#q", "panadol"); await p.waitForTimeout(500); log.push(`${w} search from the list: ${await p.evaluate(() => location.hash + " " + getComputedStyle(document.querySelector(".pcbox")).display + " " + document.querySelector("#status").textContent)}`);
     await p.goto(B + "?2"); await p.waitForTimeout(900); log.push(`${w} next visit: «${await p.textContent(".bell-n")}»`); await snap("home-seen");
     await p.evaluate(() => localStorage.setItem("dawa.alertsSeen", "2026-12-19")); await p.goto(B + "?3"); await p.waitForTimeout(900); log.push(`${w} older mark: «${await p.textContent(".bell-n")}» ${await p.getAttribute(".bell", "aria-label")}`);
@@ -31,4 +31,3 @@ const B = "http://localhost:8080/";
   await br.close();
 })().catch((e) => log.push("FAILED " + e)).finally(() => fs.writeFileSync(`${out}/log.txt`, log.join("\n") + "\n"));
 // 2
-// 3
