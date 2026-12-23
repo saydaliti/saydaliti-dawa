@@ -232,6 +232,27 @@ const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "
 const footerData = h("div", { class: "data-note" });
 const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, svgIcon("swap", 16), "فحص التداخلات");
 
+// the moving «صيدليتي» line (Hady, Dec 24): under the green header, on the home screen and the search results only —
+// always there (no «×», his choice); styles.css hides it on every other screen, so nothing moves next to an interaction warning or a patient card
+const LINE_TEXTS = ["عندك صيدلية؟ صيدليتي بيدير البيع والمخزون والحسابات", "النت قطع؟ البيع شغال", "الدُّرج ناقص؟ اعرف مين باع إيه"];
+const lineBox = saydalitiLine();
+function saydalitiLine(): HTMLElement {
+  // twice, one after the other: when the first copy has left, the second stands in its place and the turn starts again
+  const copy = (again: boolean) => h("span", { class: "sline-copy", "aria-hidden": again ? "true" : null }, ...LINE_TEXTS.map((x) => h("span", {}, x)));
+  const view = h("div", { class: "sline-view" }, h("div", { class: "sline-track" }, copy(false), copy(true)));
+  // a mouse stops it by standing on it (styles.css); a finger stops it with a tap, and starts it again with another
+  view.addEventListener("pointerup", (e) => {
+    if (e.pointerType !== "mouse") view.classList.toggle("still");
+  });
+  return h(
+    "aside",
+    { class: "sline", "aria-label": "إعلان: برنامج صيدليتي لإدارة الصيدليات" },
+    h("img", { src: "./logo-mark.png", alt: "صيدليتي", width: 32, height: 32 }),
+    view,
+    h("a", { class: "sline-go", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "جرّبه مجاناً")
+  );
+}
+
 function shell(): HTMLElement {
   const top = h(
     "header",
@@ -282,7 +303,7 @@ function shell(): HTMLElement {
     footerData,
     h("p", { class: "copy" }, "دليل الدواء مقدَّم من ", h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — برنامج إدارة الصيدليات"), " · ", h("bdi", { dir: "ltr" }, "saydaliti.site"))
   );
-  return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
+  return h("div", { class: "page" }, top, lineBox, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
 }
 
 
