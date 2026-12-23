@@ -10,6 +10,13 @@
   --mint-soft: #e3f8ec;
   --row-hover: #f1faf5;
   --cheap: #81f8b8;
+  /* the green edge at the top of the screen (.top-edge); the search bar sticks right under it */
+  --edge-top: env(safe-area-inset-top, 0px);
+}
+@media (max-width: 1180px) {
+  :root {
+    --edge-top: calc(env(safe-area-inset-top, 0px) + 6px);
+  }
 }
 html,
 body {
@@ -52,8 +59,23 @@ a {
 }
 
 /* ---------------- header ---------------- */
+/* the header scrolls away with the page and the search bar takes its place: both stuck to the top, the search bar
+   covered half of the header (Hady's iPhone, Dec 24) */
 .top {
+  position: relative;
+  padding-top: calc(var(--edge-top) + 10px); /* the bell's number stays clear of .top-edge */
+  background-color: var(--brand);
   border-radius: 0 0 18px 18px;
+}
+/* always at the top of the screen, in the header's green. It covers the clock area where the page runs under it; where
+   it doesn't, iOS 26 paints that area with the plain colour of a full-width bar fixed to the top (never a gradient) */
+.top-edge {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 21;
+  height: var(--edge-top);
+  background-color: var(--brand);
+  pointer-events: none;
 }
 .top .brand {
   color: inherit;
@@ -239,10 +261,19 @@ body.in-pc .sline {
   margin: 4px auto 6px;
   /* one page scroll: the search stays at the top while reading a long card */
   position: sticky;
-  top: 0;
+  top: var(--edge-top);
   z-index: 20;
   padding: 6px 0;
+}
+/* its background is the whole width of the screen, so nothing shows beside it while the page moves under it */
+.search-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--mint-soft);
+  box-shadow: 0 0 0 100vmax var(--mint-soft);
+  clip-path: inset(0 -100vmax);
 }
 .rx-btn {
   display: inline-flex;
@@ -1101,7 +1132,7 @@ body.in-ix .layout.split {
   }
   .ix-side {
     position: sticky;
-    top: 70px;
+    top: calc(var(--edge-top) + 70px);
   }
 }
 .btn .ic {

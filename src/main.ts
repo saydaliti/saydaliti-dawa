@@ -303,7 +303,7 @@ function shell(): HTMLElement {
     footerData,
     h("p", { class: "copy" }, "دليل الدواء مقدَّم من ", h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — برنامج إدارة الصيدليات"), " · ", h("bdi", { dir: "ltr" }, "saydaliti.site"))
   );
-  return h("div", { class: "page" }, top, lineBox, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
+  return h("div", { class: "page" }, h("div", { class: "top-edge", "aria-hidden": "true" }), top, lineBox, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
 }
 
 
