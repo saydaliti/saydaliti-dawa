@@ -16,6 +16,7 @@ import { dosePanel, FDA_NOTE, interactionsResult } from "./fda/view";
 import { pingDevice } from "./core/ping";
 import { cardButton } from "./card/view";
 import { markSeen, seenVersion } from "./core/seen";
+import { closeLine, lineClosed } from "./core/line";
 
 export const TRIAL_URL = "https://saydaliti.site/#trial";
 export const SITE_URL = "https://saydaliti.site/";
@@ -232,6 +233,39 @@ const rxInput = h("input", { type: "file", accept: "image/*", class: "sr", id: "
 const footerData = h("div", { class: "data-note" });
 const ixBtn = h("a", { class: "btn small ix-btn", href: "#ix=" }, svgIcon("swap", 16), "فحص التداخلات");
 
+// the moving «صيدليتي» line (Hady, Dec 24): under the green header, on the home screen and the search results only —
+// styles.css hides it on every other screen, so nothing moves next to an interaction warning or a patient card
+const LINE_TEXTS = ["عندك صيدلية؟ صيدليتي بيدير البيع والمخزون والحسابات", "النت قطع؟ البيع شغال", "الدُّرج ناقص؟ اعرف مين باع إيه"];
+const lineBox = saydalitiLine();
+/** closed with «×» while this page is open (also when the browser keeps nothing) */
+let lineClosedOn = "";
+function renderLine(): void {
+  lineBox.hidden = lineClosed() || lineClosedOn === new Date().toDateString();
+}
+function saydalitiLine(): HTMLElement {
+  // twice, one after the other: when the first copy has left, the second stands in its place and the turn starts again
+  const copy = (again: boolean) => h("span", { class: "sline-copy", "aria-hidden": again ? "true" : null }, ...LINE_TEXTS.map((x) => h("span", {}, x)));
+  const view = h("div", { class: "sline-view" }, h("div", { class: "sline-track" }, copy(false), copy(true)));
+  // a mouse stops it by standing on it (styles.css); a finger stops it with a tap, and starts it again with another
+  view.addEventListener("pointerup", (e) => {
+    if (e.pointerType !== "mouse") view.classList.toggle("still");
+  });
+  const close = h("button", { type: "button", class: "sline-x", "aria-label": "إخفاء الإعلان لحد بكرة", title: "إخفاء لحد بكرة" }, "×");
+  close.addEventListener("click", () => {
+    closeLine();
+    lineClosedOn = new Date().toDateString();
+    renderLine();
+  });
+  return h(
+    "aside",
+    { class: "sline", "aria-label": "إعلان: برنامج صيدليتي لإدارة الصيدليات" },
+    h("img", { src: "./logo-mark.png", alt: "صيدليتي", width: 32, height: 32 }),
+    view,
+    h("a", { class: "sline-go", href: TRIAL_URL, target: "_blank", rel: "noopener" }, "جرّبه مجاناً"),
+    close
+  );
+}
+
 function shell(): HTMLElement {
   const top = h(
     "header",
@@ -282,7 +316,7 @@ function shell(): HTMLElement {
     footerData,
     h("p", { class: "copy" }, "دليل الدواء مقدَّم من ", h("a", { href: SITE_URL, target: "_blank", rel: "noopener" }, "صيدليتي — برنامج إدارة الصيدليات"), " · ", h("bdi", { dir: "ltr" }, "saydaliti.site"))
   );
-  return h("div", { class: "page" }, top, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
+  return h("div", { class: "page" }, top, lineBox, h("main", { id: "main" }, searchRow, filters, statusLine, layout), foot);
 }
 
 
@@ -1090,6 +1124,7 @@ function setIxIds(ids: string[], push: boolean): void {
 }
 
 function route(): void {
+  renderLine();
   document.body.classList.toggle("in-rx", isRx());
   document.body.classList.toggle("in-ix", isIx());
   // Back fires popstate and hashchange: the second call must not move the page again
@@ -1200,6 +1235,10 @@ document.addEventListener("click", (e) => {
 });
 window.addEventListener("popstate", route);
 window.addEventListener("hashchange", route);
+// an installed guide can stay open for days: the line closed yesterday is back when the guide is looked at again
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) renderLine();
+});
 searchInput.addEventListener("input", () => runSearch(false));
 
 // ---------------------------------------------------------------- install + offline

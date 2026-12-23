@@ -104,6 +104,120 @@ a {
   }
 }
 
+/* ---------------- the moving «صيدليتي» line (home + search results only) ---------------- */
+.sline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 760px;
+  min-height: 42px;
+  margin: 10px 14px 0;
+  padding-inline-start: 8px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+@media (min-width: 788px) {
+  .sline {
+    margin-inline: auto;
+  }
+}
+.sline[hidden],
+body.has-detail .sline,
+body.in-ix .sline,
+body.in-rx .sline,
+body.in-pc .sline {
+  display: none;
+}
+.sline img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.sline-view {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.sline-track {
+  display: flex;
+  width: max-content;
+  animation: sline 24s linear 1.5s infinite;
+}
+.sline-copy {
+  display: flex;
+  flex: none;
+}
+.sline-copy span {
+  padding-inline-end: 36px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.sline-view.still .sline-track,
+.sline:has(:focus-visible) .sline-track {
+  animation-play-state: paused;
+}
+@media (hover: hover) {
+  .sline:hover .sline-track {
+    animation-play-state: paused;
+  }
+}
+/* Arabic is read from the right: the words move to the right, the next ones come in from the left */
+@keyframes sline {
+  to {
+    transform: translateX(50%);
+  }
+}
+/* a device that asks for less motion: the first sentence, standing still */
+@media (prefers-reduced-motion: reduce) {
+  .sline-track {
+    width: auto;
+    animation: none;
+  }
+  .sline-copy {
+    flex: 1;
+  }
+  .sline-copy[aria-hidden],
+  .sline-copy span + span {
+    display: none;
+  }
+  .sline-copy span {
+    padding: 4px 0;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    white-space: normal;
+  }
+}
+.sline-go {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--mint);
+  color: var(--mint-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sline-x {
+  flex: none;
+  align-self: stretch;
+  width: 36px;
+  margin-inline-start: -8px;
+  border: 0;
+  background: none;
+  color: var(--on-brand-muted);
+  font: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.sline :focus-visible {
+  outline-color: var(--mint);
+  outline-offset: -2px;
+}
+
 /* ---------------- «ثبّت» steps (iPhone / no install prompt) ---------------- */
 .sheet {
   max-width: 360px;
