@@ -1,6 +1,7 @@
 // دليل الدواء — what is in the box, read from the drug's name (the catalog has no reliable form / count columns).
 // Used ONLY to compare prices fairly: tablets with tablets of the same strength, syrup with syrup per ml, and so on.
 // When the name does not say clearly, the item is «not comparable» and never gets the «الأرخص» badge.
+import { boxText, countText, UNIT_WORDS, type BoxInfo, type UnitKind } from "./box";
 import { normalize } from "./text";
 
 export type PackKind = "count" | "volume" | "weight";
@@ -18,7 +19,7 @@ export interface Pack {
 }
 
 interface CountForm {
-  form: string;
+  form: UnitKind;
   unit: string;
   en: string;
   ar: string;
@@ -26,17 +27,17 @@ interface CountForm {
 
 // The order matters: the first form named in the name wins.
 const COUNT_FORMS: CountForm[] = [
-  { form: "tab", unit: "قرص", en: "tabs?|tablets?|tbs|tabls?|caplets?", ar: "قرص|اقراص|قرصا" },
-  { form: "cap", unit: "كبسولة", en: "caps?|capsules?|softgels?|kaps?", ar: "كبسوله|كبسولات|كبسول" },
-  { form: "sachet", unit: "كيس", en: "sachets?|sach|sacs?", ar: "كيس|اكياس" },
-  { form: "amp", unit: "أمبول", en: "amps?|ampoules?|ampules?|ampoule", ar: "امبول|امبوله|امبولات|حقنه|حقن" },
-  { form: "vial", unit: "فيال", en: "vials?", ar: "فيال|فيالات" },
-  { form: "supp", unit: "لبوس", en: "supp?s?|suppositor(?:y|ies)", ar: "لبوس|لبوسه|اقماع|قمع" },
-  { form: "lozenge", unit: "استحلاب", en: "lozenges?|lozenge", ar: "استحلاب" },
-  { form: "syringe", unit: "سرنجة", en: "prefilled syringes?|pre filled syringes?", ar: "سرنجه|سرنجات" },
-  { form: "patch", unit: "لزقة", en: "patch(?:es)?", ar: "لزقه|لزقات" },
-  { form: "cartridge", unit: "كارتريدج", en: "cartridges?|carpules?", ar: "كارتريدج" },
-  { form: "piece", unit: "قطعة", en: "pieces?|pcs|pc|gumm(?:y|ies)", ar: "قطعه|قطع" },
+  { form: "tab", unit: UNIT_WORDS.tab.one, en: "tabs?|tablets?|tbs|tabls?|caplets?", ar: "قرص|اقراص|قرصا" },
+  { form: "cap", unit: UNIT_WORDS.cap.one, en: "caps?|capsules?|softgels?|kaps?", ar: "كبسوله|كبسولات|كبسول" },
+  { form: "sachet", unit: UNIT_WORDS.sachet.one, en: "sachets?|sach|sacs?", ar: "كيس|اكياس" },
+  { form: "amp", unit: UNIT_WORDS.amp.one, en: "amps?|ampoules?|ampules?|ampoule", ar: "امبول|امبوله|امبولات|حقنه|حقن" },
+  { form: "vial", unit: UNIT_WORDS.vial.one, en: "vials?", ar: "فيال|فيالات" },
+  { form: "supp", unit: UNIT_WORDS.supp.one, en: "supp?s?|suppositor(?:y|ies)", ar: "لبوس|لبوسه|اقماع|قمع" },
+  { form: "lozenge", unit: UNIT_WORDS.lozenge.one, en: "lozenges?|lozenge", ar: "استحلاب" },
+  { form: "syringe", unit: UNIT_WORDS.syringe.one, en: "prefilled syringes?|pre filled syringes?", ar: "سرنجه|سرنجات" },
+  { form: "patch", unit: UNIT_WORDS.patch.one, en: "patch(?:es)?", ar: "لزقه|لزقات" },
+  { form: "cartridge", unit: UNIT_WORDS.cartridge.one, en: "cartridges?|carpules?", ar: "كارتريدج" },
+  { form: "piece", unit: UNIT_WORDS.piece.one, en: "pieces?|pcs|pc|gumm(?:y|ies)", ar: "قطعه|قطع" },
 ];
 
 // «500mg vial», «200000 i u ampoule»: ONE vial / ampoule when the name names a single one and no count
@@ -130,7 +131,7 @@ function fromText(n: string): Pack | null {
   const single = n.match(SINGLE_RE);
   if (single && !/(?:^|\s)\d+(?:\.\d+)?\s*(?:ml|مل)(?=\s|$)/.test(n)) {
     const vial = single[1] === "vial" || single[1] === "فيال";
-    return { form: vial ? "vial" : "amp", kind: "count", amount: 1, unit: vial ? "فيال" : "أمبول", strength: strengthOf(n) };
+    return { form: vial ? "vial" : "amp", kind: "count", amount: 1, unit: vial ? UNIT_WORDS.vial.one : UNIT_WORDS.amp.one, strength: strengthOf(n) };
   }
   // 2) liquids per ml
   const ml = lastNumber(ML_RE, n);
@@ -170,16 +171,21 @@ export function compareKey(pack: Pack | null): string | null {
 /** Arabic name of the form group (headings of the similars list). */
 export function formLabel(pack: Pack | null): string {
   if (!pack) return "غير محدد";
-  const plural: Record<string, string> = { tab: "أقراص", cap: "كبسولات", sachet: "أكياس", amp: "أمبولات", vial: "فيال", supp: "لبوس", lozenge: "استحلاب", syringe: "سرنجات", patch: "لزقات", cartridge: "كارتريدج", piece: "قطع" };
-  if (plural[pack.form]) return plural[pack.form];
+  if (pack.kind === "count" && pack.form in UNIT_WORDS) return UNIT_WORDS[pack.form as UnitKind].many;
   const l = LIQUIDS.find(([f]) => f === pack.form) ?? SEMISOLIDS.find(([f]) => f === pack.form);
   if (l) return l[1];
   return pack.kind === "volume" ? "سائل" : "غير محدد";
 }
 
-/** «24 قرص», «120 مل» */
+/** «24 قرص», «5 خراطيش», «120 مل» */
 export function packText(pack: Pack | null): string {
   if (!pack) return "";
+  if (pack.kind === "count" && pack.form in UNIT_WORDS) return countText(pack.amount, pack.form as UnitKind);
   const n = Number.isInteger(pack.amount) ? String(pack.amount) : String(Math.round(pack.amount * 100) / 100);
   return `${n} ${pack.unit}`;
+}
+
+/** The «العلبة» line of both programs: the units of the box; for one bottle / tube / vial, what its name says («120 مل»). */
+export function boxContentText(nameEn: unknown, nameAr: unknown, box: BoxInfo): string {
+  return boxText(box) || (box.units === 1 ? packText(parsePack(nameEn, nameAr)) : "");
 }
