@@ -319,6 +319,11 @@ function drugName(d: Pick<Drug, "nameEn" | "nameAr">, tag: "span" | "h2" = "span
   );
 }
 
+// «غير متوفر», these two words only (Hady, Dec 27): the same for the three kinds; the list and its day stay in the data
+function missingBadge(d: Drug): HTMLElement | null {
+  return d.missing ? h("span", { class: "badge gone" }, "غير متوفر") : null;
+}
+
 function changeBadge(v: number | null): HTMLElement | null {
   const t = changeText(v);
   return t ? h("span", { class: `chg ${Number(v) > 0 ? "up" : "down"}`, dir: "ltr", title: "التغيير عن السعر القديم" }, t) : null;
@@ -329,7 +334,7 @@ function resultRow(d: Drug, current: string | null): HTMLElement {
   return h(
     "a",
     { class: `res${d.id === current ? " on" : ""}`, href: `#d=${encodeURIComponent(d.id)}`, "aria-current": d.id === current ? "true" : null },
-    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(meta)) : null),
+    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta ing", dir: "ltr" }, plusBreaks(meta)) : null, missingBadge(d)),
     h("span", { class: "res-price" }, h("b", {}, priceText(d.price)), changeBadge(d.change))
   );
 }
@@ -478,7 +483,7 @@ function renderDetail(): void {
       { class: "card drug" },
       backButton(),
       title,
-      h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change)),
+      h("div", { class: "price-line" }, h("b", { class: "price" }, priceText(d.price)), d.oldPrice && d.oldPrice !== d.price ? h("s", { class: "old", title: "السعر القديم" }, priceText(d.oldPrice)) : null, changeBadge(d.change), missingBadge(d)),
       priceMoves(m.moves),
       h("div", { class: "row card-acts" }, imagesLink(d), addToIxButton(d), cardButton(d)),
       facts,
@@ -677,7 +682,7 @@ function relatedRow(d: Drug, opts: { self?: boolean; cheapest?: boolean; unit?: 
   const pack = packText(d.pack);
   const meta = [pack, d.company].filter(Boolean).join(" · ");
   const inner: Child[] = [
-    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta", dir: "auto" }, meta) : null),
+    h("span", { class: "res-main" }, drugName(d), meta ? h("span", { class: "meta", dir: "auto" }, meta) : null, missingBadge(d)),
     h(
       "span",
       { class: "res-price" },
