@@ -43,6 +43,9 @@ const COUNT_FORMS: CountForm[] = [
 // «500mg vial», «200000 i u ampoule»: ONE vial / ampoule when the name names a single one and no count
 const SINGLE_RE = /(?:^|\s)(vial|ampoule|ampule|فيال|امبول)(?=\s|$)/;
 
+// «1.5 ml 3 pens», «2 prefilled pen 1 ml»: the ml is of ONE pen, so the box is counted in pens, never as one bottle
+const PENS_WITH_ML_RE = /(?:^|\s)(\d+)\s+(?:prefilled\s+)?pens?(?=\s|$)/;
+
 // words between the count and the form: "24 f.c. tabs", "20 film coated tabs", "10 eff. tabs", "30 chew. tabs"
 const MODIFIER = "(?:f c|fc|film|coated|enteric|chew|chewable|eff|effervescent|scored|s r|sr|xr|er|cr|m r|mr|ext|rel|release|prolonged|orodispersible|odt|dispersible|sublingual|vaginal|vag|rectal|oral|hard|soft|gelatin|h g|sugar|free|disp|delayed|modified|sustained|extended|retard|plus|forte|mini|pediatric|adult|i v|i m|inj|for|injection|infusion|inf)";
 
@@ -136,6 +139,8 @@ function fromText(n: string): Pack | null {
   // 2) liquids per ml
   const ml = lastNumber(ML_RE, n);
   if (ml !== null && ml <= 5000) {
+    const pens = Number(n.match(PENS_WITH_ML_RE)?.[1]);
+    if (pens >= 1 && pens <= 100) return { form: "pen", kind: "count", amount: pens, unit: UNIT_WORDS.pen.one, strength: strengthOf(n) };
     const kind = LIQUIDS.find(([, , re]) => re.test(n));
     if (kind) return { form: kind[0], kind: "volume", amount: ml, unit: "مل", strength: strengthOf(n, { gramIsPack: true }) };
     return { form: "liquid", kind: "volume", amount: ml, unit: "مل", strength: strengthOf(n, { gramIsPack: true }) };
