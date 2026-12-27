@@ -44,7 +44,20 @@ const COUNT_FORMS: CountForm[] = [
 const SINGLE_RE = /(?:^|\s)(vial|ampoule|ampule|فيال|امبول)(?=\s|$)/;
 
 // «1.5 ml 3 pens», «2 prefilled pen 1 ml»: the ml is of ONE pen, so the box is counted in pens, never as one bottle
-const PENS_WITH_ML_RE = /(?:^|\s)(\d+)\s+(?:prefilled\s+)?pens?(?=\s|$)/;
+const PENS_WITH_ML_RE = /(?:^|\s)(\d+)\s+(?:pre\s*filled\s+)?pens?(?=\s|$)/;
+
+// Boxes of several bottles / cartridges whose name gives the ml of ONE: the box is priced on all its ml («5*3ml» = 15 ml).
+// Only the products Hady reviewed (Dec 27 2026). Other names with «N*M ml» still read as M ml: widen it with his review.
+const REVIEWED_MULTI_ML = /(?:^|\s)(?:penfills?|schizoswab|royal provite|unimer baby|nrg 10|curetyfollic)(?=\s|$)/;
+const PIECES_THEN_ML = /(?:^|\s)(\d+)(?:\s+(?:x|unidose|oral|soln|bottles?))*\s+\d+(?:\.\d+)?\s*ml(?=\s|$)/;
+const ML_THEN_PIECES = /\d\s*ml\s+(\d+)\s+(?:oral\s+)?bottles?(?=\s|$)/;
+
+/** How many bottles / cartridges the ml in the name must be multiplied by; 1 when it is not one of the reviewed names. */
+function piecesOfMl(n: string): number {
+  if (!REVIEWED_MULTI_ML.test(n)) return 1;
+  const k = Number((n.match(PIECES_THEN_ML) ?? n.match(ML_THEN_PIECES))?.[1] ?? 1);
+  return k >= 1 && k <= 200 ? k : 1;
+}
 
 // words between the count and the form: "24 f.c. tabs", "20 film coated tabs", "10 eff. tabs", "30 chew. tabs"
 const MODIFIER = "(?:f c|fc|film|coated|enteric|chew|chewable|eff|effervescent|scored|s r|sr|xr|er|cr|m r|mr|ext|rel|release|prolonged|orodispersible|odt|dispersible|sublingual|vaginal|vag|rectal|oral|hard|soft|gelatin|h g|sugar|free|disp|delayed|modified|sustained|extended|retard|plus|forte|mini|pediatric|adult|i v|i m|inj|for|injection|infusion|inf)";
@@ -137,7 +150,8 @@ function fromText(n: string): Pack | null {
     return { form: vial ? "vial" : "amp", kind: "count", amount: 1, unit: vial ? UNIT_WORDS.vial.one : UNIT_WORDS.amp.one, strength: strengthOf(n) };
   }
   // 2) liquids per ml
-  const ml = lastNumber(ML_RE, n);
+  const oneMl = lastNumber(ML_RE, n);
+  const ml = oneMl === null ? null : Math.round(oneMl * piecesOfMl(n) * 1000) / 1000;
   if (ml !== null && ml <= 5000) {
     const pens = Number(n.match(PENS_WITH_ML_RE)?.[1]);
     if (pens >= 1 && pens <= 100) return { form: "pen", kind: "count", amount: pens, unit: UNIT_WORDS.pen.one, strength: strengthOf(n) };
