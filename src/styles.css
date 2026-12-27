@@ -545,6 +545,18 @@ body.in-rx .filters {
   border: 1px solid var(--primary);
   color: var(--primary);
 }
+/* «غير متوفر»: on a row, and beside the price on the drug's page */
+.badge.gone {
+  align-self: flex-start;
+  margin-top: 4px;
+  background: #fdecea;
+  color: #8f1d14;
+}
+.price-line .badge.gone {
+  align-self: center;
+  margin-top: 0;
+  font-size: 0.88rem;
+}
 
 .more {
   width: 100%;

@@ -47,6 +47,17 @@ export interface FinderData {
   rows: unknown[][];
   /** «حركة الأسعار» (scripts/price_history.cjs); a data file without it still works */
   history?: unknown;
+  /** «غير متوفر»: the drugs Drug Eye marks (scripts/drug_eye_marks.cjs); a data file without it still works */
+  unavailable?: unknown;
+}
+
+/** na = «(N/A)» in Drug Eye's list, yet = «(N/A YET)», cancelled = «(CANCELLED)». */
+export type MissingKind = "na" | "yet" | "cancelled";
+/** A drug one outside list marks as not on the market. The screen says «غير متوفر» only; the list and its day are kept here. */
+export interface Missing {
+  kind: MissingKind;
+  source: string;
+  asof: string;
 }
 
 /** One price change on record. `from` null = `day` is the day a price list recorded it; else it is between the two. */
@@ -110,6 +121,8 @@ export interface Drug {
   unitPrice: number | null;
   /** popularity rank (0 = most popular) */
   rank: number;
+  /** marked as not available: never «الأرخص», last in the similars and alternatives; null = no mark */
+  missing: Missing | null;
 }
 
 interface Entry {
@@ -244,6 +257,7 @@ export class Catalog {
         pack: null,
         unitPrice: null,
         rank: this.entries.length,
+        missing: null,
       };
       const en = normalize(nameEn);
       const ar = normalize(nameAr);
@@ -287,6 +301,7 @@ export class Catalog {
       loff += e.loose.length + 1;
     }
     this.readHistory(data.history);
+    this.readMissing(data.unavailable);
     this.hayAll = hay.join("\u0001");
     this.looseAll = loose.join("\u0001");
   }
@@ -314,6 +329,21 @@ export class Catalog {
       if (last.now === d.price && last.old === d.oldPrice) continue;
       this.steps.delete(id);
       this.unsure.add(id);
+    }
+  }
+
+  /** No source or no day = no mark at all: the data always says where a mark comes from and when. */
+  private readMissing(u: unknown): void {
+    const x = u as Record<string, unknown> | null | undefined;
+    if (!x || typeof x !== "object") return;
+    const source = str(x.source);
+    const asof = day(x.asof);
+    if (!source || !asof) return;
+    for (const kind of ["na", "yet", "cancelled"] as const) {
+      for (const id of Array.isArray(x[kind]) ? (x[kind] as unknown[]) : []) {
+        const e = this.byId.get(String(id));
+        if (e) e.d.missing = { kind, source, asof };
+      }
     }
   }
 
@@ -493,7 +523,7 @@ export class Catalog {
   /**
    * المثائل: the drug's own active ingredient, grouped by what can be compared (form + strength). Each group holds
    * the drug itself too when it belongs there (marked by the screen), sorted by unit price. «الأرخص» = the lowest
-   * unit price, only in a group with 2+ priced items. Items whose box can't be read go to one last «غير قابل للمقارنة».
+   * unit price among the available ones, only in a group with 2+ of them; a drug marked «غير متوفر» goes last. Items whose box can't be read go to one last «غير قابل للمقارنة».
    */
   similars(id: unknown): SimilarGroup[] {
     const self = this.byId.get(String(id ?? ""));
@@ -517,9 +547,10 @@ export class Catalog {
         others.push(...items);
         continue;
       }
-      items.sort((a, b) => (a.unitPrice as number) - (b.unitPrice as number) || (a.price ?? Infinity) - (b.price ?? Infinity) || a.rank - b.rank);
-      const min = items[0].unitPrice as number;
-      const max = items[items.length - 1].unitPrice as number;
+      items.sort((a, b) => byMissing(a, b) || (a.unitPrice as number) - (b.unitPrice as number) || (a.price ?? Infinity) - (b.price ?? Infinity) || a.rank - b.rank);
+      const there = items.filter((d) => !d.missing);
+      const min = there.length ? (there[0].unitPrice as number) : 0;
+      const max = there.length ? (there[there.length - 1].unitPrice as number) : 0;
       const sample = items[0].pack as Pack;
       out.push({
         key,
@@ -529,12 +560,12 @@ export class Catalog {
         items: items.slice(0, RELATED_LIMIT),
         total: items.length,
         // a tie for the lowest price marks every one of them; a group where all cost the same has no «cheapest»
-        cheapestIds: min < max ? items.filter((d) => d.unitPrice === min).map((d) => d.id) : [],
+        cheapestIds: min < max ? there.filter((d) => d.unitPrice === min).map((d) => d.id) : [],
         hasSelf: key === selfKey,
       });
     }
     out.sort((a, b) => Number(b.hasSelf) - Number(a.hasSelf) || b.total - a.total || a.title.localeCompare(b.title));
-    const rest = others.filter((d) => d.id !== self.d.id).sort((a, b) => a.rank - b.rank);
+    const rest = others.filter((d) => d.id !== self.d.id).sort((a, b) => byMissing(a, b) || a.rank - b.rank);
     if (rest.length) {
       out.push({ key: "other", title: "أشكال أو تركيزات تانية (من غير مقارنة سعر)", unit: "", comparable: false, items: rest.slice(0, RELATED_LIMIT), total: rest.length, cheapestIds: [], hasSelf: false });
     }
@@ -619,7 +650,7 @@ export class Catalog {
   /**
    * البدائل: another active ingredient for the same use. The catalog's category is a dotted list of usage terms
    * ("analgesic.antipyretic.headache"); a drug is an alternative when it shares at least 2 of them (or the only one,
-   * when the drug has one term). More shared terms first, then the most popular.
+   * when the drug has one term). More shared terms first, then the most popular; the ones marked «غير متوفر» last.
    */
   alternatives(id: unknown): { items: Drug[]; total: number; terms: UsageTerm[] } {
     const self = this.byId.get(String(id ?? ""));
@@ -634,7 +665,7 @@ export class Catalog {
       if (n < need || e === self || !e.d.ingredientKey || e.d.ingredientKey === self.d.ingredientKey) continue;
       list.push([e, n]);
     }
-    list.sort((a, b) => b[1] - a[1] || a[0].d.rank - b[0].d.rank);
+    list.sort((a, b) => byMissing(a[0].d, b[0].d) || b[1] - a[1] || a[0].d.rank - b[0].d.rank);
     return { items: list.slice(0, RELATED_LIMIT).map(([e]) => shown(e)), total: list.length, terms };
   }
 }
@@ -673,6 +704,11 @@ function shown(e: Entry): Drug {
     e.d.unitPrice = unitPrice(e.d.price, e.d.pack);
   }
   return e.d;
+}
+
+/** the drugs marked «غير متوفر» after the others */
+function byMissing(a: Drug, b: Drug): number {
+  return Number(Boolean(a.missing)) - Number(Boolean(b.missing));
 }
 
 function groupTitle(pack: Pack): string {
