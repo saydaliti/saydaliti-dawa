@@ -6,7 +6,8 @@ import type { Alerts, Attribution, Drug, NewProduct, PriceChange, PriceMoves, Pr
 import { plusBreaks, svgIcon } from "./icons";
 import { versionDate } from "./core/data";
 import { changeText, diffText, monthText, nameParts, priceText, safeUrl, unitPriceText } from "./core/format";
-import { formLabel, packText } from "./core/pack";
+import { readBox, UNIT_WORDS } from "./core/box";
+import { boxContentText, formLabel, packText } from "./core/pack";
 import type { FromWorker, ToWorker } from "./messages";
 import { readPrescription, RxError } from "./rx/api";
 import { shrinkImage, type ShrunkImage } from "./rx/image";
@@ -453,9 +454,12 @@ function renderDetail(): void {
   const fact = (label: string, value: Child, wide = false) => facts.append(h("div", { class: wide ? "wide" : null }, h("dt", {}, label), h("dd", {}, value)));
   if (d.ingredient) fact("المادة الفعالة", h("span", { dir: "ltr", class: "ing" }, plusBreaks(d.ingredient)), true);
   if (d.company) fact("الشركة", h("span", { dir: "ltr" }, d.company));
-  const box = [packText(d.pack), d.strips && d.strips > 1 ? `${d.strips} شريط` : ""].filter(Boolean).join(" · ");
-  if (box) fact("العلبة", box);
-  const unit = d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "";
+  // the same words as the encyclopedia of صيدليتي (core/box.ts): «5 خراطيش», never «5 شريط» for them
+  const box = readBox({ nameEn: d.nameEn, nameAr: d.nameAr, units: d.strips });
+  const boxLine = boxContentText(d.nameEn, d.nameAr, box);
+  if (boxLine) fact("العلبة", boxLine);
+  const single = box.units > 1 && box.known && box.unit === box.piece && d.price ? unitPriceText(d.price / box.units, UNIT_WORDS[box.unit].one) : "";
+  const unit = single || (d.pack ? unitPriceText(d.unitPrice, d.pack.unit) : "");
   if (unit) fact("سعر الوحدة", unit);
   if (d.priceDate) fact("تاريخ السعر", dateEl(d.priceDate));
   const terms = m.alternatives.terms;
