@@ -46,16 +46,32 @@ const SINGLE_RE = /(?:^|\s)(vial|ampoule|ampule|فيال|امبول)(?=\s|$)/;
 // «1.5 ml 3 pens», «2 prefilled pen 1 ml»: the ml is of ONE pen, so the box is counted in pens, never as one bottle
 const PENS_WITH_ML_RE = /(?:^|\s)(\d+)\s+(?:pre\s*filled\s+)?pens?(?=\s|$)/;
 
-// Boxes of several bottles / cartridges whose name gives the ml of ONE: the box is priced on all its ml («5*3ml» = 15 ml).
-// Only the products Hady reviewed (Dec 27 2026). Other names with «N*M ml» still read as M ml: widen it with his review.
-const REVIEWED_MULTI_ML = /(?:^|\s)(?:penfills?|schizoswab|royal provite|unimer baby|nrg 10|curetyfollic)(?=\s|$)/;
-const PIECES_THEN_ML = /(?:^|\s)(\d+)(?:\s+(?:x|unidose|oral|soln|bottles?))*\s+\d+(?:\.\d+)?\s*ml(?=\s|$)/;
-const ML_THEN_PIECES = /\d\s*ml\s+(\d+)\s+(?:oral\s+)?bottles?(?=\s|$)/;
+// A box of several bottles / ampoules / cartridges whose name gives the ml of ONE is priced on all its ml:
+// «5*3ml» = 15 ml, «30 x 0.4 ml sdu» = 12 ml, «10 oral bottles 11 ml» = 110 ml, «10 ml 2 bottles» = 20 ml.
+const PIECE_WORDS =
+  "x|of|oral|nasal|topical|hair|drinkable|concentrate|mono|unit|single|use|re|closable|s|c|soln|solution|doses?|unidoses?|unitdoses?|bottles?|vials?|amps?|ampoules?|amoules|tubes?";
+const PIECES_THEN_ML = new RegExp(`(?:^|\\s)(\\d{1,3})\\s+(?:(?:${PIECE_WORDS})\\s+)+(\\d+(?:\\.\\d+)?)\\s*(?:ml|مل)(?=\\s|$)`, "g");
+const ML_THEN_PIECES = /(?:^|\s)(\d+(?:\.\d+)?)\s*ml\s+(\d{1,3})\s+(?:(?:oral|concentrate)\s+)?(?:bottles?|units?|vials?|amps?|ampoules?|tubes?)(?=\s|$)/g;
+// only a syrup's doses are bottles of their own («syrup 2.5 ml 4 doses»); a spray's doses all come out of one bottle
+const SYRUP_DOSES = /(?:^|\s)syrup\s+(\d+(?:\.\d+)?)\s*ml\s+(\d{1,3})\s+doses(?=\s|$)/g;
 
-/** How many bottles / cartridges the ml in the name must be multiplied by; 1 when it is not one of the reviewed names. */
-function piecesOfMl(n: string): number {
-  if (!REVIEWED_MULTI_ML.test(n)) return 1;
-  const k = Number((n.match(PIECES_THEN_ML) ?? n.match(ML_THEN_PIECES))?.[1] ?? 1);
+const TWO_BOTTLES = /2 bottles (\d+)\s*ml\s*\+\s*(\d+)\s*ml/i;
+
+/** How many times the ml read from the name is in the box; 1 when the name gives one bottle, or the total itself («7*10ml (70ml)»). */
+function piecesOfMl(raw: unknown, ml: number): number {
+  // the star is kept as «x»: normalize() drops it, and «spf 50+ 75 ml» must never read as 50 bottles
+  const n = String(raw ?? "")
+    .toLowerCase()
+    .replace(/[*×]/g, " x ")
+    .replace(/(\d)x(?=[\s\d])/g, "$1 x ")
+    .replace(/[()]/g, " ")
+    .replace(/([a-z])-(?=[a-z])/g, "$1 ")
+    .replace(/\.(?!\d)/g, " ")
+    .replace(/\s+/g, " ");
+  const found: number[] = [];
+  for (const m of n.matchAll(PIECES_THEN_ML)) if (Number(m[2]) === ml) found.push(Number(m[1]));
+  for (const re of [ML_THEN_PIECES, SYRUP_DOSES]) for (const m of n.matchAll(re)) if (Number(m[1]) === ml) found.push(Number(m[2]));
+  const k = found[0] ?? 1;
   return k >= 1 && k <= 200 ? k : 1;
 }
 
@@ -128,7 +144,8 @@ function lastNumber(re: RegExp, text: string): number | null {
   return last;
 }
 
-function fromText(n: string): Pack | null {
+function fromText(raw: unknown): Pack | null {
+  const n = normalize(raw, { keepSlash: true });
   if (!n) return null;
   // 1) counted units (tablets, capsules, sachets, ampoules …)
   let best: { form: CountForm; amount: number; at: number } | null = null;
@@ -151,7 +168,8 @@ function fromText(n: string): Pack | null {
   }
   // 2) liquids per ml
   const oneMl = lastNumber(ML_RE, n);
-  const ml = oneMl === null ? null : Math.round(oneMl * piecesOfMl(n) * 1000) / 1000;
+  const pair = String(raw ?? "").match(TWO_BOTTLES); // «2 bottles 250ml+750ml»
+  const ml = pair ? Number(pair[1]) + Number(pair[2]) : oneMl === null ? null : Math.round(oneMl * piecesOfMl(raw, oneMl) * 1000) / 1000;
   if (ml !== null && ml <= 5000) {
     const pens = Number(n.match(PENS_WITH_ML_RE)?.[1]);
     if (pens >= 1 && pens <= 100) return { form: "pen", kind: "count", amount: pens, unit: UNIT_WORDS.pen.one, strength: strengthOf(n) };
@@ -170,7 +188,7 @@ function fromText(n: string): Pack | null {
 
 /** The box of a drug from its names (English first, Arabic when the English one says nothing). */
 export function parsePack(nameEn: unknown, nameAr: unknown): Pack | null {
-  return fromText(normalize(nameEn, { keepSlash: true })) ?? fromText(normalize(nameAr, { keepSlash: true }));
+  return fromText(nameEn) ?? fromText(nameAr);
 }
 
 /** Price of one unit (tablet / ml / gm), rounded to the piaster; null when it can't be known. */
